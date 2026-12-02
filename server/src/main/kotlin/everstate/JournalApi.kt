@@ -1,0 +1,61 @@
+package everstate
+
+import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.databind.ObjectMapper
+import org.springframework.http.HttpStatus
+import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.web.bind.annotation.*
+import org.springframework.web.server.ResponseStatusException
+import java.security.MessageDigest
+import java.util.UUID
+
+@RestController
+@RequestMapping("/v1/journal")
+class JournalApi(private val journal: Journal, private val jdbc: JdbcTemplate,
+                 private val mapper: ObjectMapper) {
+    private fun project(authorization: String?): UUID {
+        val token = authorization?.takeIf { it.startsWith("Bearer ") }?.substring(7)
+        if (token == null || !token.matches(Regex("[a-f0-9]{64}")))
+            throw ResponseStatusException(HttpStatus.UNAUTHORIZED)
+        val hash = MessageDigest.getInstance("SHA-256").digest(token.toByteArray(Charsets.UTF_8))
+        return jdbc.query("SELECT project_id FROM api_keys WHERE key_hash = ? AND revoked_at IS NULL",
+            { rs, _ -> rs.getObject(1, UUID::class.java) }, hash).singleOrNull()
+            ?: throw ResponseStatusException(HttpStatus.UNAUTHORIZED)
+    }
+
+    @PostMapping
+    fun append(@RequestHeader("Authorization", required = false) authorization: String?,
+               @RequestBody request: AppendRequest): Entry {
+        val project = project(authorization)
+        if (request.payload.toString().toByteArray(Charsets.UTF_8).size > 65536)
+            throw ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE)
+        return journal.append(project, request)
+    }
+
+    @GetMapping("/{type}/{id}")
+    fun history(@RequestHeader("Authorization", required = false) authorization: String?,
+                @PathVariable type: String, @PathVariable id: String,
+                @RequestParam(defaultValue = "0") afterVersion: Long,
+                @RequestParam(defaultValue = "100") limit: Int): List<HistoryEntry> {
+        val project = project(authorization)
+        require(type.length in 1..256 && id.length in 1..256 && afterVersion >= 0 && limit in 1..100)
+        return jdbc.query("""SELECT id, version, operation, payload::text, recorded_at
+            FROM journal_entries WHERE project_id = ? AND resource_type = ? AND resource_id = ?
+            AND version > ? ORDER BY version LIMIT ?""",
+            { rs, _ -> HistoryEntry(rs.getObject("id", UUID::class.java), rs.getLong("version"),
+                rs.getString("operation"), mapper.readTree(rs.getString("payload")),
+                rs.getTimestamp("recorded_at").toInstant().toString()) },
+            project, type, id, afterVersion, limit)
+    }
+
+    @ExceptionHandler(JournalConflict::class)
+    @ResponseStatus(HttpStatus.CONFLICT)
+    fun conflict(e: JournalConflict) = mapOf("error" to (e.message ?: "Conflict"))
+
+    @ExceptionHandler(IllegalArgumentException::class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    fun invalid() = mapOf("error" to "Invalid request")
+}
+
+data class HistoryEntry(val id: UUID, val version: Long, val operation: String,
+                        val payload: JsonNode, val recordedAt: String)
