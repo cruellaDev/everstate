@@ -12,7 +12,7 @@ import java.util.UUID
 @RestController
 @RequestMapping("/v1/journal")
 class JournalApi(private val journal: Journal, private val jdbc: JdbcTemplate,
-                 private val mapper: ObjectMapper) {
+                 private val mapper: ObjectMapper, private val reconciliation: Reconciliation) {
     private fun project(authorization: String?): UUID {
         val token = authorization?.takeIf { it.startsWith("Bearer ") }?.substring(7)
         if (token == null || !token.matches(Regex("[a-f0-9]{64}")))
@@ -48,6 +48,11 @@ class JournalApi(private val journal: Journal, private val jdbc: JdbcTemplate,
             project, type, id, afterVersion, limit)
     }
 
+    @PostMapping("/reconcile")
+    fun preview(@RequestHeader("Authorization", required = false) authorization: String?,
+                @RequestBody request: PreviewRequest): ReconciliationReport =
+        reconciliation.compare(project(authorization), request.resourceType, request.resources)
+
     @ExceptionHandler(JournalConflict::class)
     @ResponseStatus(HttpStatus.CONFLICT)
     fun conflict(e: JournalConflict) = mapOf("error" to (e.message ?: "Conflict"))
@@ -59,3 +64,5 @@ class JournalApi(private val journal: Journal, private val jdbc: JdbcTemplate,
 
 data class HistoryEntry(val id: UUID, val version: Long, val operation: String,
                         val payload: JsonNode, val recordedAt: String)
+
+data class PreviewRequest(val resourceType: String, val resources: List<SnapshotResource>)
