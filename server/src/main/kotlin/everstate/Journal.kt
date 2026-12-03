@@ -5,6 +5,11 @@ import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.util.UUID
+import java.time.OffsetDateTime
+import java.time.ZoneOffset
+import java.time.temporal.ChronoUnit
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.databind.DeserializationFeature
 
 data class AppendRequest(val resourceType: String, val resourceId: String,
     val expectedVersion: Long, val idempotencyKey: String, val operation: String, val payload: JsonNode)
@@ -14,6 +19,8 @@ class UnknownProject : RuntimeException("Unknown project")
 
 @Service
 class Journal(private val jdbc: JdbcTemplate) {
+    private val exactMapper = ObjectMapper().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+
     @Transactional
     fun append(project: UUID, request: AppendRequest): Entry {
         require(request.expectedVersion in 0 until Long.MAX_VALUE)
@@ -46,11 +53,25 @@ class Journal(private val jdbc: JdbcTemplate) {
             Long::class.java, project, request.resourceType, request.resourceId)!!
         if (current != request.expectedVersion) throw JournalConflict("Version mismatch")
         val entry = Entry(UUID.randomUUID(), current + 1)
+        val previous = if (current == 0L) ByteArray(32) else {
+            jdbc.query("""SELECT digest FROM journal_entries
+                WHERE project_id = ? AND resource_type = ? AND resource_id = ? AND version = ?""",
+                { rs, _ -> rs.getBytes("digest") }, project, request.resourceType, request.resourceId, current)
+                .singleOrNull() ?: throw JournalConflict("Legacy or missing digest; explicit migration required")
+        }
+        val normalized = jdbc.queryForObject("SELECT CAST(CAST(? AS jsonb) AS text)",
+            String::class.java, request.payload.toString())!!
+        val recordedAt = jdbc.queryForObject("SELECT clock_timestamp()", OffsetDateTime::class.java)!!
+            .toInstant().truncatedTo(ChronoUnit.MICROS)
+        val digest = JournalDigest.compute(project, request.resourceType, request.resourceId,
+            entry.version, entry.id, request.operation, request.idempotencyKey,
+            CanonicalPayload.encode(exactMapper.readTree(normalized)), previous, recordedAt)
         jdbc.update("""INSERT INTO journal_entries(id, project_id, resource_type, resource_id,
-            version, idempotency_key, operation, payload)
-            VALUES (?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb))""",
+            version, idempotency_key, operation, payload, recorded_at, digest_version, previous_digest, digest)
+            VALUES (?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), ?, 1, ?, ?)""",
             entry.id, project, request.resourceType, request.resourceId, entry.version,
-            request.idempotencyKey, request.operation, request.payload.toString())
+            request.idempotencyKey, request.operation, normalized,
+            recordedAt.atOffset(ZoneOffset.UTC), previous, digest)
         jdbc.update("""UPDATE resource_heads SET version = ?
             WHERE project_id = ? AND resource_type = ? AND resource_id = ?""",
             entry.version, project, request.resourceType, request.resourceId)
