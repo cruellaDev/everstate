@@ -1,0 +1,20 @@
+services:
+  server:
+    build: ./server
+    environment:
+      DATABASE_URL: jdbc:postgresql://journal-db:5432/everstate
+      DATABASE_USER: everstate
+      DATABASE_PASSWORD: ${DATABASE_PASSWORD:?Set DATABASE_PASSWORD}
+      SERVER_ADDRESS: 0.0.0.0
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      journal-db:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
