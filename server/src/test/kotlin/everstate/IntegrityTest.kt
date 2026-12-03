@@ -1,0 +1,87 @@
+package everstate
+
+import com.fasterxml.jackson.databind.ObjectMapper
+import org.junit.jupiter.api.Assertions.*
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.test.context.DynamicPropertyRegistry
+import org.springframework.test.context.DynamicPropertySource
+import org.testcontainers.containers.PostgreSQLContainer
+import org.testcontainers.junit.jupiter.Container
+import org.testcontainers.junit.jupiter.Testcontainers
+import java.util.UUID
+
+@SpringBootTest
+@Testcontainers
+class IntegrityTest {
+    companion object {
+        @Container @JvmStatic val postgres = PostgreSQLContainer<Nothing>("postgres:17-alpine")
+        @DynamicPropertySource @JvmStatic
+        fun properties(registry: DynamicPropertyRegistry) {
+            registry.add("spring.datasource.url", postgres::getJdbcUrl)
+            registry.add("spring.datasource.username", postgres::getUsername)
+            registry.add("spring.datasource.password", postgres::getPassword)
+        }
+    }
+    @Autowired lateinit var journal: Journal
+    @Autowired lateinit var integrity: Integrity
+    @Autowired lateinit var jdbc: JdbcTemplate
+    @Autowired lateinit var mapper: ObjectMapper
+    private lateinit var project: UUID
+
+    @BeforeEach fun setup() {
+        project = UUID.randomUUID()
+        jdbc.update("INSERT INTO projects(id) VALUES (?)", project)
+        repeat(3) { i ->
+            journal.append(project, AppendRequest("installation", "one", i.toLong(),
+                "event-$i", "REGISTERED", mapper.readTree("""{"value":$i}""")))
+        }
+    }
+
+    private fun verify() = integrity.verify(project, "installation", "one")
+
+    // Deliberately bypass the append-only guard as database owner in an isolated test database.
+    private fun corrupt(sql: String) {
+        jdbc.execute("ALTER TABLE journal_entries DISABLE TRIGGER journal_no_mutation")
+        try { assertEquals(1, jdbc.update(sql, project)) }
+        finally { jdbc.execute("ALTER TABLE journal_entries ENABLE TRIGGER journal_no_mutation") }
+    }
+
+    @Test fun validChain() {
+        assertEquals(IntegrityResult("VALID", 3, 3), verify())
+    }
+    @Test fun payloadTampering() {
+        corrupt("UPDATE journal_entries SET payload='{}'::jsonb WHERE project_id=? AND version=2")
+        assertEquals(IntegrityResult("INVALID", 1, 3, 2, "DIGEST_MISMATCH"), verify())
+    }
+    @Test fun timestampTampering() {
+        corrupt("UPDATE journal_entries SET recorded_at=recorded_at+interval '1 microsecond' WHERE project_id=? AND version=2")
+        assertEquals("DIGEST_MISMATCH", verify().reason)
+    }
+    @Test fun operationTampering() {
+        corrupt("UPDATE journal_entries SET operation='REVOKED' WHERE project_id=? AND version=2")
+        assertEquals("DIGEST_MISMATCH", verify().reason)
+    }
+    @Test fun previousDigestTampering() {
+        corrupt("UPDATE journal_entries SET previous_digest=decode(repeat('00',32),'hex') WHERE project_id=? AND version=2")
+        assertEquals("PREVIOUS_DIGEST", verify().reason)
+    }
+    @Test fun missingMiddleEntry() {
+        corrupt("DELETE FROM journal_entries WHERE project_id=? AND version=2")
+        assertEquals("VERSION_GAP", verify().reason)
+    }
+    @Test fun missingTailEntry() {
+        corrupt("DELETE FROM journal_entries WHERE project_id=? AND version=3")
+        assertEquals("HEAD_MISMATCH", verify().reason)
+    }
+    @Test fun headTampering() {
+        jdbc.update("UPDATE resource_heads SET version=2 WHERE project_id=?", project)
+        assertEquals("HEAD_MISMATCH", verify().reason)
+    }
+    @Test fun otherProjectCannotSeeChain() {
+        assertEquals("NOT_FOUND", integrity.verify(UUID.randomUUID(), "installation", "one").status)
+    }
+}
