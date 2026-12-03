@@ -18,4 +18,4 @@ with TOKEN set before comparing its sample snapshot.
 Stop with docker compose -f compose.yaml -f compose.app.yaml down.
 Do not add -v unless you intend to delete the journal.
 This configuration binds host ports to loopback; not production-ready.
-The application datasource uses everstate_runtime; Flyway still receives owner credentials in the same process. This is not full credential isolation. For existing volumes where V4 already ran before role creation, apply scripts/runtime-grants.sql as owner. Preserve passwords for existing volumes. Restricted packaged CI is pending.
+The one-shot migrate service receives owner credentials and exits before server startup. The server receives only everstate_runtime credentials and disables Flyway. Docker administrators remain trusted; this is local deployment, not a production secret-management solution. For existing volumes where V4 already ran before role creation, apply scripts/runtime-grants.sql as owner. Preserve passwords for existing volumes. Migration isolation and deployed privilege checks are pending CI.
