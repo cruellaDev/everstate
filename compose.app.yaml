@@ -3,8 +3,10 @@ services:
     build: ./server
     environment:
       DATABASE_URL: jdbc:postgresql://journal-db:5432/everstate
-      DATABASE_USER: everstate
-      DATABASE_PASSWORD: ${DATABASE_PASSWORD:?Set DATABASE_PASSWORD}
+      DATABASE_USER: everstate_runtime
+      DATABASE_PASSWORD: ${RUNTIME_PASSWORD:?Set RUNTIME_PASSWORD}
+      SPRING_FLYWAY_USER: everstate
+      SPRING_FLYWAY_PASSWORD: ${DATABASE_PASSWORD:?Set DATABASE_PASSWORD}
       SERVER_ADDRESS: 0.0.0.0
     ports:
       - "127.0.0.1:8080:8080"
