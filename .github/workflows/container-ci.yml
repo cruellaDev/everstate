@@ -21,7 +21,10 @@ jobs:
         run: |
           set -euo pipefail
           export DATABASE_PASSWORD="$(openssl rand -hex 24)"
+          export RUNTIME_PASSWORD="$(openssl rand -hex 24)"
           trap 'cd "$GITHUB_WORKSPACE"; docker compose -f compose.yaml -f compose.app.yaml down -v' EXIT
+          docker compose up -d --wait
+          bash scripts/init-runtime.sh
           docker compose -f compose.yaml -f compose.app.yaml up -d --build
           ready=false
           for i in $(seq 1 90); do
