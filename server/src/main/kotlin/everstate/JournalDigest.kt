@@ -4,19 +4,19 @@ import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import java.security.MessageDigest
 import java.util.UUID
+import java.time.Instant
 
-/** Version 1 framing: UTF-8 strings prefixed by big-endian 32-bit byte lengths.
- * Payload must be the exact PostgreSQL JSONB text representation used for verification.
- */
+/** Versioned binary framing for canonical payload and persisted microsecond timestamp. */
 object JournalDigest {
     fun compute(project: UUID, type: String, resource: String, version: Long,
-                entry: UUID, operation: String, key: String, payload: String,
-                previous: ByteArray): ByteArray {
-        require(version > 0 && previous.size == 32)
+                entry: UUID, operation: String, key: String, payload: ByteArray,
+                previous: ByteArray, recordedAt: Instant): ByteArray {
+        require(version > 0 && previous.size == 32 && recordedAt.nano % 1000 == 0)
         val buffer = ByteArrayOutputStream()
         DataOutputStream(buffer).use { out ->
             fun field(value: String) {
                 val bytes = value.toByteArray(Charsets.UTF_8)
+                require(String(bytes, Charsets.UTF_8) == value)
                 out.writeInt(bytes.size)
                 out.write(bytes)
             }
@@ -28,7 +28,10 @@ object JournalDigest {
             field(entry.toString())
             field(operation)
             field(key)
-            field(payload)
+            out.writeLong(recordedAt.epochSecond)
+            out.writeInt(recordedAt.nano / 1000)
+            out.writeInt(payload.size)
+            out.write(payload)
             out.write(previous)
         }
         return MessageDigest.getInstance("SHA-256").digest(buffer.toByteArray())
