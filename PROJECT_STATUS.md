@@ -1,10 +1,8 @@
 # Project status
 
-2026-12-03 — pre-alpha; stacked PRs #1–#19, not merged.
-- PR #16 Server and Quickstart CI succeeded; restricted-role integration test passed.
-- PR #17–#18 Quickstart CI succeeded; server and browser verification pending at last observation.
-- Browser runner pinned to Ubuntu 24.04 after unsupported Ubuntu 26.04 failure.
-- Digest prototype is not persisted; integrity format remains provisional.
-- ROADMAP.md records approved milestones; TECHNICAL_DEBT.md tracks release gates.
-- Next: cumulative CI, runtime role deployment, stable digest encoding and concurrency tests.
-- No production deployment, public release or verified willingness to pay.
+2026-12-04 — pre-alpha; PRs #1–29 stacked, not merged. First targeted architecture review recorded in docs/reviews/2026-12-04-architecture-review.md.
+- PR29 cumulative Server, Quickstart and Container/Browser CI passed.
+- Journal, reconciliation/report, restore demo, dashboard, packaged runtime/migration separation, digest persistence and verification implemented.
+- Corruption tests passed in Server CI; independent checkpoint and recovery integrity gating remain open.
+- Next: TD-15 recovery trust, TD-04 HTTP isolation, TD-16 rollback, TD-10 ingress; then P1 items.
+- Independent reviewer and full security audit not completed. No merge, deployment or public release approved.
