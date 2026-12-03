@@ -4,6 +4,9 @@ Local development only. Requires Docker Compose, Python 3, OpenSSL and curl.
 From the repository root:
 
     export DATABASE_PASSWORD="$(openssl rand -hex 24)"
+    export RUNTIME_PASSWORD="$(openssl rand -hex 24)"
+    docker compose up -d --wait
+    bash scripts/init-runtime.sh
     docker compose -f compose.yaml -f compose.app.yaml up -d --build
 
 Wait for the server to start and Flyway migrations to finish, then run:
@@ -15,4 +18,4 @@ with TOKEN set before comparing its sample snapshot.
 Stop with docker compose -f compose.yaml -f compose.app.yaml down.
 Do not add -v unless you intend to delete the journal.
 This configuration binds host ports to loopback; not production-ready.
-Image build and container smoke verification pending.
+The application datasource uses everstate_runtime; Flyway still receives owner credentials in the same process. This is not full credential isolation. For existing volumes where V4 already ran before role creation, apply scripts/runtime-grants.sql as owner. Preserve passwords for existing volumes. Restricted packaged CI is pending.
