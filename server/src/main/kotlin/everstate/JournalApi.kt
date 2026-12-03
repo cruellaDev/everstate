@@ -12,7 +12,7 @@ import java.util.UUID
 @RestController
 @RequestMapping("/v1/journal")
 class JournalApi(private val journal: Journal, private val jdbc: JdbcTemplate,
-                 private val mapper: ObjectMapper, private val reconciliation: Reconciliation) {
+                 private val mapper: ObjectMapper, private val reconciliation: Reconciliation, private val integrity: Integrity) {
     private fun project(authorization: String?): UUID {
         val token = authorization?.takeIf { it.startsWith("Bearer ") }?.substring(7)
         if (token == null || !token.matches(Regex("[a-f0-9]{64}")))
@@ -47,6 +47,11 @@ class JournalApi(private val journal: Journal, private val jdbc: JdbcTemplate,
                 rs.getTimestamp("recorded_at").toInstant().toString()) },
             project, type, id, afterVersion, limit)
     }
+
+    @GetMapping("/{type}/{id}/integrity")
+    fun verify(@RequestHeader("Authorization", required = false) authorization: String?,
+               @PathVariable type: String, @PathVariable id: String): IntegrityResult =
+        integrity.verify(project(authorization), type, id)
 
     @PostMapping("/reconcile")
     fun preview(@RequestHeader("Authorization", required = false) authorization: String?,
