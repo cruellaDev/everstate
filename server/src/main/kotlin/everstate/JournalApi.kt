@@ -53,6 +53,16 @@ class JournalApi(private val journal: Journal, private val jdbc: JdbcTemplate,
                 @RequestBody request: PreviewRequest): ReconciliationReport =
         reconciliation.compare(project(authorization), request.resourceType, request.resources)
 
+    @PostMapping("/reconcile/report")
+    fun report(@RequestHeader("Authorization", required = false) authorization: String?,
+               @RequestBody request: PreviewRequest): org.springframework.http.ResponseEntity<RecoveryReport> {
+        val result = reconciliation.compare(project(authorization), request.resourceType, request.resources)
+        return org.springframework.http.ResponseEntity.ok()
+            .header("Content-Disposition", "attachment; filename=everstate-recovery-report.json")
+            .header("Cache-Control", "no-store")
+            .body(RecoveryReport.create(request.resourceType, result))
+    }
+
     @ExceptionHandler(JournalConflict::class)
     @ResponseStatus(HttpStatus.CONFLICT)
     fun conflict(e: JournalConflict) = mapOf("error" to (e.message ?: "Conflict"))
