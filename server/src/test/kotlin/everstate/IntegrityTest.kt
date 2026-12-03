@@ -28,6 +28,7 @@ class IntegrityTest {
     }
     @Autowired lateinit var journal: Journal
     @Autowired lateinit var integrity: Integrity
+    @Autowired lateinit var reconciliation: Reconciliation
     @Autowired lateinit var jdbc: JdbcTemplate
     @Autowired lateinit var mapper: ObjectMapper
     private lateinit var project: UUID
@@ -50,6 +51,21 @@ class IntegrityTest {
         finally { jdbc.execute("ALTER TABLE journal_entries ENABLE TRIGGER journal_no_mutation") }
     }
 
+    @Test fun recoveryRejectsCorruptPayload() {
+        corrupt("UPDATE journal_entries SET payload='{}'::jsonb WHERE project_id=? AND version=2")
+        assertThrows(JournalConflict::class.java) { reconciliation.compare(project, "installation", emptyList()) }
+    }
+    @Test fun recoveryRejectsMissingTail() {
+        corrupt("DELETE FROM journal_entries WHERE project_id=? AND version=3")
+        assertThrows(JournalConflict::class.java) { reconciliation.compare(project, "installation", emptyList()) }
+    }
+    @Test fun recoveryRejectsLegacy() {
+        corrupt("UPDATE journal_entries SET digest_version=NULL, previous_digest=NULL, digest=NULL WHERE project_id=? AND version=1")
+        assertThrows(JournalConflict::class.java) { reconciliation.compare(project, "installation", emptyList()) }
+    }
+    @Test fun recoveryAcceptsValidChain() {
+        assertEquals("MISSING_FROM_SNAPSHOT", reconciliation.compare(project, "installation", emptyList()).differences.single().kind)
+    }
     @Test fun validChain() {
         assertEquals(IntegrityResult("VALID", 3, 3), verify())
     }
