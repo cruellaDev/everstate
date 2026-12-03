@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   browser:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
       COMPOSE_PROJECT_NAME: everstate-browser
@@ -21,7 +21,7 @@ jobs:
         run: |
           set -euo pipefail
           export DATABASE_PASSWORD="$(openssl rand -hex 24)"
-          trap 'docker compose -f compose.yaml -f compose.app.yaml down -v' EXIT
+          trap 'cd "$GITHUB_WORKSPACE"; docker compose -f compose.yaml -f compose.app.yaml down -v' EXIT
           docker compose -f compose.yaml -f compose.app.yaml up -d --build
           ready=false
           for i in $(seq 1 90); do
