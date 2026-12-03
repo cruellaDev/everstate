@@ -1,10 +1,10 @@
 # Project status
 
-2026-12-03 — pre-MVP; stacked PRs #1–#11, not merged.
-- PR #2–#8: Server CI success observed, including actual logical PostgreSQL restore test.
-- PR #9: HTTP quickstart smoke workflow for both examples; CI pending.
-- PR #10: review-only JSON report export; CI and endpoint integration coverage pending.
-- PR #11: local same-origin static dashboard; browser E2E pending.
-- Next: verify CI, test report and dashboard, package Docker image, harden security, prepare landing page.
-- Before public exposure: transport limits, rate limiting, key lifecycle, database append-only privileges, snapshot consistency, JSON comparison semantics, retention, encryption and dependency review.
-- No production deployment or verified willingness to pay.
+2026-12-03 — pre-alpha; stacked PRs #1–#19, not merged.
+- PR #16 Server and Quickstart CI succeeded; restricted-role integration test passed.
+- PR #17–#18 Quickstart CI succeeded; server and browser verification pending at last observation.
+- Browser runner pinned to Ubuntu 24.04 after unsupported Ubuntu 26.04 failure.
+- Digest prototype is not persisted; integrity format remains provisional.
+- ROADMAP.md records approved milestones; TECHNICAL_DEBT.md tracks release gates.
+- Next: cumulative CI, runtime role deployment, stable digest encoding and concurrency tests.
+- No production deployment, public release or verified willingness to pay.
