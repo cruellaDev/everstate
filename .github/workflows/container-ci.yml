@@ -1,0 +1,38 @@
+name: Container and Browser CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      COMPOSE_PROJECT_NAME: everstate-browser
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Start container and run browser test
+        shell: bash
+        run: |
+          set -euo pipefail
+          export DATABASE_PASSWORD="$(openssl rand -hex 24)"
+          trap 'docker compose -f compose.yaml -f compose.app.yaml down -v' EXIT
+          docker compose -f compose.yaml -f compose.app.yaml up -d --build
+          ready=false
+          for i in $(seq 1 90); do
+            if [[ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/v1/journal/installation/one || true)" == 401 ]]; then ready=true; break; fi
+            sleep 2
+          done
+          if [[ "$ready" != true ]]; then docker compose -f compose.yaml -f compose.app.yaml logs server; exit 1; fi
+          export TOKEN="$(bash scripts/provision-local.sh | sed -n 's/^API key (shown once): //p')"
+          echo "::add-mask::$TOKEN"
+          bash examples/installation-recovery/demo.sh
+          cd tests/browser
+          npm install --ignore-scripts
+          npx playwright install --with-deps chromium
+          npm test
