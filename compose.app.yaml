@@ -1,18 +1,34 @@
 services:
+  migrate:
+    build: ./server
+    command: ["migrate"]
+    environment:
+      DATABASE_URL: jdbc:postgresql://journal-db:5432/everstate
+      DATABASE_USER: everstate
+      DATABASE_PASSWORD: ${DATABASE_PASSWORD:?Set DATABASE_PASSWORD}
+    depends_on:
+      journal-db:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
   server:
     build: ./server
     environment:
       DATABASE_URL: jdbc:postgresql://journal-db:5432/everstate
       DATABASE_USER: everstate_runtime
       DATABASE_PASSWORD: ${RUNTIME_PASSWORD:?Set RUNTIME_PASSWORD}
-      SPRING_FLYWAY_USER: everstate
-      SPRING_FLYWAY_PASSWORD: ${DATABASE_PASSWORD:?Set DATABASE_PASSWORD}
+      SPRING_FLYWAY_ENABLED: "false"
       SERVER_ADDRESS: 0.0.0.0
     ports:
       - "127.0.0.1:8080:8080"
     depends_on:
-      journal-db:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     read_only: true
     tmpfs:
       - /tmp
