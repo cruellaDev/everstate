@@ -1,22 +1,27 @@
 # Technical debt and release gates
+P0 blocks alpha; P1 resolve before affected feature or alpha; P2 evidence-driven; P3 deferred. Baseline PR 29, 2026-12-04. See docs/reviews/2026-12-04-architecture-review.md.
 
-P0 blocks alpha; P1 must be resolved before affected feature or alpha release; P2 is evidence-driven; P3 is deferred. Reassess on every material change.
+| ID | Priority | Status | Exit criterion |
+|---|---|---|---|
+| TD-01 | P0 | Verified at PR29 | All three CI green; repeat on integration candidate |
+| TD-02 | P0 | Verified packaged path | Separate migration/runtime and deployed privilege assertion; TD-19 covers remaining paths |
+| TD-03 | P0 | Partial | Persist/verify/corruption CI green; TD-15/17/18/20 remain |
+| TD-04 | P0 | Open | Negative HTTP auth and tenant tests every endpoint |
+| TD-05 | P1 | Partial | Fixed digest vector, bounded numeric/Unicode/duplicate input, explicit legacy upgrade |
+| TD-06 | P1 | Verified at PR20 | Same-key/version race tests; rerun cumulative CI |
+| TD-07 | P1 | Open | Cumulative review, independent review, owner approval |
+| TD-08 | P1 | Open | Stable API error contract before SDK |
+| TD-09 | P1 | Open | Lockfiles, dependency audit, image provenance |
+| TD-10 | P0 | Partial | Actual body/parser limits, key lifecycle, retention, TLS/rate limits before external exposure |
+| TD-11 | P1 | Open | Canonical equality, explicit snapshot completeness/watermark contract |
+| TD-12 | P2 | Deferred | Benchmark project lock |
+| TD-13 | P2 | Deferred | Helm/advanced observability v0.2; alpha baseline health |
+| TD-14 | P3 | Deferred | External KMS v0.4 |
+| TD-15 | P0 | Open | Recovery fails closed on missing/invalid/unverified journal evidence in same snapshot |
+| TD-16 | P0 | Open | Inject post-insert failure and verify atomic rollback |
+| TD-17 | P1 | Open | Absolute verification budget, corrupt head and malformed record tests |
+| TD-18 | P1 | Open | Require digest for new inserts, preserve legacy, document trusted writer |
+| TD-19 | P1 | Open | Validate existing role and upgrade grants, secret handling |
+| TD-20 | P1 | Open | Independent checkpoint export/comparison and explicit trust limits |
 
-| ID | Priority | Status | Item | Exit criterion |
-| --- | --- | --- | --- | --- |
-| TD-01 | P0 | Open | Container/browser CI | Green latest cumulative head |
-| TD-02 | P0 | Open | Runtime role deployment | Separate migration credentials and runtime login; verify actual deployed privileges |
-| TD-03 | P0 | Open | Journal integrity | Persist and verify versioned chain; detect corruption; document trusted checkpoint limits |
-| TD-04 | P0 | Open | Tenant isolation | Negative tests for every endpoint, including report and future verification |
-| TD-05 | P1 | Open | Digest encoding | Stable payload representation, timestamp coverage, fixed vectors and migration policy before persistence |
-| TD-06 | P1 | Open | Concurrent writes | Independent connections and same-key/version race tests |
-| TD-07 | P1 | Open | Stacked PR integration | Review cumulative diff and CI; owner approval before merging |
-| TD-08 | P1 | Open | API errors | Stable error contract before SDK |
-| TD-09 | P1 | Open | Dependencies | Lockfiles, vulnerability review and image provenance |
-| TD-10 | P0 | Open | External exposure | Actual body limits, TLS, rate limits, key lifecycle and documented retention |
-| TD-11 | P1 | Open | Snapshot semantics | Consistent snapshot contract and JSON numeric equality |
-| TD-12 | P2 | Deferred | Project lock throughput | Benchmark before changing lock granularity |
-| TD-13 | P2 | Deferred | Helm and advanced observability | v0.2; baseline health and diagnostics in alpha |
-| TD-14 | P3 | Deferred | External KMS | v0.4; no privileged tamper-resistance claim without trusted anchor |
-
-Do not treat a green build as proof of production readiness. Do not hide failed tests. Record evidence when closing an item.
+Green CI is not production readiness. Close only with evidence.
