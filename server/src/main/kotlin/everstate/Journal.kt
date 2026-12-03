@@ -21,7 +21,8 @@ class Journal(private val jdbc: JdbcTemplate) {
             request.operation).all { it.isNotBlank() && it.length <= 256 })
         require(request.payload.isObject)
         // Serialize appends per project, including concurrent idempotency-key reuse.
-        if (jdbc.queryForList("SELECT id FROM projects WHERE id = ? FOR UPDATE",
+        jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(CAST(? AS text), 0))", { rs -> rs.next() }, project.toString())
+        if (jdbc.queryForList("SELECT id FROM projects WHERE id = ?",
                 UUID::class.java, project).isEmpty()) throw UnknownProject()
         val existing = jdbc.query(
             """SELECT id, version, resource_type, resource_id, operation,
