@@ -37,6 +37,8 @@ class Integrity(private val jdbc: JdbcTemplate) {
             if (batch.isEmpty()) break
             for (row in batch) {
                 fun failure(reason: String) = IntegrityResult("INVALID", checked, head, row.version, reason)
+                if (row.version > head) return IntegrityResult("INVALID", checked, head, row.version, "HEAD_MISMATCH")
+                if (checked >= 10000) return IntegrityResult("LIMIT_EXCEEDED", checked, head)
                 if (row.version != checked + 1) return failure("VERSION_GAP")
                 if (row.format == 0) return IntegrityResult("UNVERIFIED_LEGACY", checked, head, row.version)
                 if (row.format != 1 || row.previous == null || row.digest == null) return failure("DIGEST_FORMAT")
