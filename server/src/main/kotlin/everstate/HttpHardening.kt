@@ -5,6 +5,7 @@ import jakarta.servlet.ReadListener
 import jakarta.servlet.ServletInputStream
 import jakarta.servlet.http.HttpServletRequestWrapper
 import java.io.ByteArrayInputStream
+import java.util.concurrent.Semaphore
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import jakarta.servlet.http.HttpServletRequest
@@ -15,6 +16,8 @@ import org.springframework.web.util.ServletRequestPathUtils
 
 @Component
 class HttpHardening(private val authentication: ProjectAuthentication) : OncePerRequestFilter() {
+    private val permits = Semaphore(16)
+
     override fun doFilterInternal(request: HttpServletRequest, response: HttpServletResponse,
                                   chain: FilterChain) {
         response.setHeader("X-Content-Type-Options", "nosniff")
@@ -26,6 +29,25 @@ class HttpHardening(private val authentication: ProjectAuthentication) : OncePer
         val path = ServletRequestPathUtils.parseAndCache(request).pathWithinApplication().elements().joinToString("") { element ->
             if (element is org.springframework.http.server.PathContainer.PathSegment) element.valueToMatch() else element.value()
         }
+        if (!path.startsWith("/v1/")) {
+            chain.doFilter(request, response)
+            return
+        }
+        // Bound concurrent authentication, buffering and synchronous API work per instance.
+        if (!permits.tryAcquire()) {
+            response.setHeader("Retry-After", "1")
+            response.sendError(503)
+            return
+        }
+        try {
+            handleApi(request, response, chain, path)
+        } finally {
+            permits.release()
+        }
+    }
+
+    private fun handleApi(request: HttpServletRequest, response: HttpServletResponse,
+                          chain: FilterChain, path: String) {
         if (path == "/v1/journal" || path.startsWith("/v1/journal/")) {
             val project = authentication.authenticate(request.getHeader("Authorization"))
             if (project == null) { response.sendError(401); return }
