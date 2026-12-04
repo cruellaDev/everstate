@@ -60,4 +60,51 @@ class JournalApiTest {
         mvc.perform(get("/v1/journal/installation/one").header("Authorization", "Bearer " + a))
             .andExpect(status().isUnauthorized)
     }
+
+    private val snapshot = """{"resourceType":"installation","resources":[]}"""
+    private fun requests(): List<org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder> =
+        listOf(
+            post("/v1/journal").contentType("application/json").content(body),
+            get("/v1/journal/installation/one"),
+            get("/v1/journal/installation/one/integrity"),
+            post("/v1/journal/reconcile").contentType("application/json").content(snapshot),
+            post("/v1/journal/reconcile/report").contentType("application/json").content(snapshot)
+        )
+
+    @Test fun everyEndpointRejectsMissingInvalidAndRevokedCredentials() {
+        val revoked = key()
+        jdbc.update("UPDATE api_keys SET revoked_at = now() WHERE key_hash = ?",
+            MessageDigest.getInstance("SHA-256").digest(revoked.toByteArray()))
+        for (request in requests()) mvc.perform(request).andExpect(status().isUnauthorized)
+        for (token in listOf("invalid", "0".repeat(64), revoked)) {
+            for (request in requests()) mvc.perform(request.header("Authorization", "Bearer " + token))
+                .andExpect(status().isUnauthorized)
+        }
+    }
+
+    @Test fun everyEndpointUsesAuthenticatedProject() {
+        val a = key()
+        val b = key()
+        mvc.perform(post("/v1/journal").header("Authorization", "Bearer " + a)
+            .contentType("application/json").content(body)).andExpect(status().isOk)
+        mvc.perform(get("/v1/journal/installation/one/integrity").header("Authorization", "Bearer " + a))
+            .andExpect(status().isOk).andExpect(jsonPath("$.status").value("VALID"))
+        mvc.perform(get("/v1/journal/installation/one/integrity").header("Authorization", "Bearer " + b))
+            .andExpect(status().isOk).andExpect(jsonPath("$.status").value("NOT_FOUND"))
+        for (endpoint in listOf("/v1/journal/reconcile", "/v1/journal/reconcile/report")) {
+            mvc.perform(post(endpoint).header("Authorization", "Bearer " + a)
+                .contentType("application/json").content(snapshot))
+                .andExpect(status().isOk).andExpect(jsonPath("$.compared").value(1))
+            mvc.perform(post(endpoint).header("Authorization", "Bearer " + b)
+                .contentType("application/json").content(snapshot))
+                .andExpect(status().isOk).andExpect(jsonPath("$.compared").value(0))
+        }
+        val distinct = body.replace("ACTIVE", "OTHER")
+        mvc.perform(post("/v1/journal").header("Authorization", "Bearer " + b)
+            .contentType("application/json").content(distinct)).andExpect(status().isOk)
+        mvc.perform(get("/v1/journal/installation/one").header("Authorization", "Bearer " + a))
+            .andExpect(status().isOk).andExpect(jsonPath("$[0].payload.status").value("ACTIVE"))
+        mvc.perform(get("/v1/journal/installation/one").header("Authorization", "Bearer " + b))
+            .andExpect(status().isOk).andExpect(jsonPath("$[0].payload.status").value("OTHER"))
+    }
 }
