@@ -21,4 +21,31 @@ class HttpHardeningTest {
         assertEquals("DENY", response.getHeader("X-Frame-Options"))
         assertEquals("no-store", response.getHeader("Cache-Control"))
     }
+
+    @Test fun actualBodyLimitCannotBeBypassedByDeclaredLength() {
+        val request = object : MockHttpServletRequest("POST", "/v1/journal") {
+            override fun getContentLengthLong(): Long = 1
+        }
+        request.setContent(ByteArray(2 * 1024 * 1024 + 1))
+        val response = MockHttpServletResponse()
+        HttpHardening().doFilter(request, response, MockFilterChain())
+        assertEquals(413, response.status)
+    }
+    @Test fun mismatchedLengthRejected() {
+        val request = object : MockHttpServletRequest("POST", "/v1/journal") {
+            override fun getContentLengthLong(): Long = 1
+        }
+        request.setContent(byteArrayOf(1, 2))
+        val response = MockHttpServletResponse()
+        HttpHardening().doFilter(request, response, MockFilterChain())
+        assertEquals(400, response.status)
+    }
+    @Test fun compressedBodyRejected() {
+        val request = MockHttpServletRequest("POST", "/v1/journal")
+        request.setContent(byteArrayOf(1))
+        request.addHeader("Content-Encoding", "gzip")
+        val response = MockHttpServletResponse()
+        HttpHardening().doFilter(request, response, MockFilterChain())
+        assertEquals(415, response.status)
+    }
 }
