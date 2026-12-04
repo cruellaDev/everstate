@@ -13,7 +13,7 @@ import org.springframework.stereotype.Component
 import org.springframework.web.filter.OncePerRequestFilter
 
 @Component
-class HttpHardening : OncePerRequestFilter() {
+class HttpHardening(private val authentication: ProjectAuthentication) : OncePerRequestFilter() {
     override fun doFilterInternal(request: HttpServletRequest, response: HttpServletResponse,
                                   chain: FilterChain) {
         response.setHeader("X-Content-Type-Options", "nosniff")
@@ -22,6 +22,12 @@ class HttpHardening : OncePerRequestFilter() {
         response.setHeader("Content-Security-Policy",
             "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
         response.setHeader("Cache-Control", "no-store")
+        val path = request.requestURI.removePrefix(request.contextPath)
+        if (path == "/v1/journal" || path.startsWith("/v1/journal/")) {
+            val project = authentication.authenticate(request.getHeader("Authorization"))
+            if (project == null) { response.sendError(401); return }
+            request.setAttribute("everstate.authenticatedProject", project)
+        }
         // Require a bounded Content-Length for prototype JSON writes.
         // Chunked request bodies are deliberately unsupported.
         if (request.method == "POST" && request.requestURI.removePrefix(request.contextPath).startsWith("/v1/")) {
