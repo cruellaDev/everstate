@@ -107,4 +107,14 @@ class JournalApiTest {
         mvc.perform(get("/v1/journal/installation/one").header("Authorization", "Bearer " + b))
             .andExpect(status().isOk).andExpect(jsonPath("$[0].payload.status").value("OTHER"))
     }
+
+    @Test fun parserRejectsDuplicateFieldsAndExcessiveDepth() {
+        val token = key()
+        val duplicate = body.replace("\"expectedVersion\":0", "\"expectedVersion\":0,\"expectedVersion\":1")
+        val deep = body.replace("{\"status\":\"ACTIVE\"}", "{\"nested\":" + "[".repeat(101) + "0" + "]".repeat(101) + "}")
+        for (invalid in listOf(duplicate, deep)) {
+            mvc.perform(post("/v1/journal").header("Authorization", "Bearer " + token)
+                .contentType("application/json").content(invalid)).andExpect(status().isBadRequest)
+        }
+    }
 }
