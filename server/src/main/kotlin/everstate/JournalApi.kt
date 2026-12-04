@@ -6,38 +6,30 @@ import org.springframework.http.HttpStatus
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.web.bind.annotation.*
 import org.springframework.web.server.ResponseStatusException
-import java.security.MessageDigest
 import java.util.UUID
 
 @RestController
 @RequestMapping("/v1/journal")
 class JournalApi(private val journal: Journal, private val jdbc: JdbcTemplate,
                  private val mapper: ObjectMapper, private val reconciliation: Reconciliation, private val integrity: Integrity) {
-    private fun project(authorization: String?): UUID {
-        val token = authorization?.takeIf { it.startsWith("Bearer ") }?.substring(7)
-        if (token == null || !token.matches(Regex("[a-f0-9]{64}")))
-            throw ResponseStatusException(HttpStatus.UNAUTHORIZED)
-        val hash = MessageDigest.getInstance("SHA-256").digest(token.toByteArray(Charsets.UTF_8))
-        return jdbc.query("SELECT project_id FROM api_keys WHERE key_hash = ? AND revoked_at IS NULL",
-            { rs, _ -> rs.getObject(1, UUID::class.java) }, hash).singleOrNull()
-            ?: throw ResponseStatusException(HttpStatus.UNAUTHORIZED)
-    }
+    private fun project(project: UUID?): UUID =
+        project ?: throw ResponseStatusException(HttpStatus.UNAUTHORIZED)
 
     @PostMapping
-    fun append(@RequestHeader("Authorization", required = false) authorization: String?,
+    fun append(@RequestAttribute("everstate.authenticatedProject", required = false) authenticatedProject: UUID?,
                @RequestBody request: AppendRequest): Entry {
-        val project = project(authorization)
+        val project = project(authenticatedProject)
         if (request.payload.toString().toByteArray(Charsets.UTF_8).size > 65536)
             throw ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE)
         return journal.append(project, request)
     }
 
     @GetMapping("/{type}/{id}")
-    fun history(@RequestHeader("Authorization", required = false) authorization: String?,
+    fun history(@RequestAttribute("everstate.authenticatedProject", required = false) authenticatedProject: UUID?,
                 @PathVariable type: String, @PathVariable id: String,
                 @RequestParam(defaultValue = "0") afterVersion: Long,
                 @RequestParam(defaultValue = "100") limit: Int): List<HistoryEntry> {
-        val project = project(authorization)
+        val project = project(authenticatedProject)
         require(type.length in 1..256 && id.length in 1..256 && afterVersion >= 0 && limit in 1..100)
         return jdbc.query("""SELECT id, version, operation, payload::text, recorded_at
             FROM journal_entries WHERE project_id = ? AND resource_type = ? AND resource_id = ?
@@ -49,19 +41,19 @@ class JournalApi(private val journal: Journal, private val jdbc: JdbcTemplate,
     }
 
     @GetMapping("/{type}/{id}/integrity")
-    fun verify(@RequestHeader("Authorization", required = false) authorization: String?,
+    fun verify(@RequestAttribute("everstate.authenticatedProject", required = false) authenticatedProject: UUID?,
                @PathVariable type: String, @PathVariable id: String): IntegrityResult =
-        integrity.verify(project(authorization), type, id)
+        integrity.verify(project(authenticatedProject), type, id)
 
     @PostMapping("/reconcile")
-    fun preview(@RequestHeader("Authorization", required = false) authorization: String?,
+    fun preview(@RequestAttribute("everstate.authenticatedProject", required = false) authenticatedProject: UUID?,
                 @RequestBody request: PreviewRequest): ReconciliationReport =
-        reconciliation.compare(project(authorization), request.resourceType, request.resources)
+        reconciliation.compare(project(authenticatedProject), request.resourceType, request.resources)
 
     @PostMapping("/reconcile/report")
-    fun report(@RequestHeader("Authorization", required = false) authorization: String?,
+    fun report(@RequestAttribute("everstate.authenticatedProject", required = false) authenticatedProject: UUID?,
                @RequestBody request: PreviewRequest): org.springframework.http.ResponseEntity<RecoveryReport> {
-        val result = reconciliation.compare(project(authorization), request.resourceType, request.resources)
+        val result = reconciliation.compare(project(authenticatedProject), request.resourceType, request.resources)
         return org.springframework.http.ResponseEntity.ok()
             .header("Content-Disposition", "attachment; filename=everstate-recovery-report.json")
             .header("Cache-Control", "no-store")
