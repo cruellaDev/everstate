@@ -117,4 +117,16 @@ class JournalApiTest {
                 .contentType("application/json").content(invalid)).andExpect(status().isBadRequest)
         }
     }
+
+    @Test fun encodedJournalPathUsesSameAuthenticationAndBodyLimits() {
+        val uri = java.net.URI.create("/v1/%6aournal")
+        val token = key()
+        mvc.perform(post(uri).contentType("application/json").content("{"))
+            .andExpect(status().isUnauthorized)
+        mvc.perform(post(uri).header("Authorization", "Bearer " + token)
+            .contentType("application/json").content(ByteArray(2 * 1024 * 1024 + 1)))
+            .andExpect(status().isPayloadTooLarge)
+        mvc.perform(post(uri).header("Authorization", "Bearer " + token)
+            .contentType("application/json").content(body)).andExpect(status().isOk)
+    }
 }
