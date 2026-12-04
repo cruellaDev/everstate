@@ -63,4 +63,43 @@ class HttpHardeningTest {
         HttpHardening(authentication).doFilter(request, response, MockFilterChain())
         assertEquals(401, response.status)
     }
+
+    @Test fun saturatedIngressRejectsBeforeAuthenticationAndReleasesPermits() {
+        val filter = filter()
+        val entered = java.util.concurrent.CountDownLatch(16)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(16)
+        fun request() = MockHttpServletRequest("GET", "/v1/journal/installation/one")
+        try {
+            val tasks = (1..16).map {
+                pool.submit {
+                    filter.doFilter(request(), MockHttpServletResponse(), jakarta.servlet.FilterChain { _, _ ->
+                        entered.countDown()
+                        check(release.await(10, java.util.concurrent.TimeUnit.SECONDS))
+                    })
+                }
+            }
+            assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            val rejected = MockHttpServletResponse()
+            filter.doFilter(request(), rejected, jakarta.servlet.FilterChain { _, _ ->
+                fail<Unit>("Saturated request reached downstream")
+            })
+            assertEquals(503, rejected.status)
+            assertEquals("1", rejected.getHeader("Retry-After"))
+            org.mockito.Mockito.verify(authentication, org.mockito.Mockito.times(16)).authenticate(null)
+            release.countDown()
+            tasks.forEach { it.get(5, java.util.concurrent.TimeUnit.SECONDS) }
+            assertThrows(IllegalStateException::class.java) {
+                filter.doFilter(request(), MockHttpServletResponse(), jakarta.servlet.FilterChain { _, _ ->
+                    throw IllegalStateException("injected")
+                })
+            }
+            val accepted = MockHttpServletResponse()
+            filter.doFilter(request(), accepted, MockFilterChain())
+            assertEquals(200, accepted.status)
+        } finally {
+            release.countDown()
+            pool.shutdownNow()
+        }
+    }
 }
