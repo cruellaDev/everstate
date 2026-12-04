@@ -3,7 +3,7 @@ P0 blocks alpha; P1 resolve before affected feature or alpha; P2 evidence-driven
 
 | ID | Priority | Status | Exit criterion |
 |---|---|---|---|
-| TD-01 | P0 | Verified at PR32 | All three CI green; repeat on integration candidate |
+| TD-01 | P0 | Verified at PR33 | All three CI green; repeat on integration candidate |
 | TD-02 | P0 | Verified packaged path | Separate migration/runtime and deployed privilege assertion; TD-19 covers remaining paths |
 | TD-03 | P0 | Partial | Persist/verify/corruption CI green; TD-15/17/18/20 remain |
 | TD-04 | P0 | Verified at PR32 | Negative HTTP auth and tenant tests every endpoint |
@@ -18,7 +18,7 @@ P0 blocks alpha; P1 resolve before affected feature or alpha; P2 evidence-driven
 | TD-13 | P2 | Deferred | Helm/advanced observability v0.2; alpha baseline health |
 | TD-14 | P3 | Deferred | External KMS v0.4 |
 | TD-15 | P0 | Verified at PR31 | Recovery fails closed on missing/invalid/unverified journal evidence in same snapshot |
-| TD-16 | P0 | Tests added; CI pending | Inject post-insert failure and verify atomic rollback |
+| TD-16 | P0 | Verified at PR33 | Inject post-insert failure and verify atomic rollback |
 | TD-17 | P1 | Open | Absolute verification budget, corrupt head and malformed record tests |
 | TD-18 | P1 | Open | Require digest for new inserts, preserve legacy, document trusted writer |
 | TD-19 | P1 | Open | Validate existing role and upgrade grants, secret handling |
