@@ -11,6 +11,7 @@ import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
 import org.springframework.stereotype.Component
 import org.springframework.web.filter.OncePerRequestFilter
+import org.springframework.web.util.ServletRequestPathUtils
 
 @Component
 class HttpHardening(private val authentication: ProjectAuthentication) : OncePerRequestFilter() {
@@ -22,7 +23,9 @@ class HttpHardening(private val authentication: ProjectAuthentication) : OncePer
         response.setHeader("Content-Security-Policy",
             "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
         response.setHeader("Cache-Control", "no-store")
-        val path = request.requestURI.removePrefix(request.contextPath)
+        val path = ServletRequestPathUtils.parseAndCache(request).pathWithinApplication().elements().joinToString("") { element ->
+            if (element is org.springframework.http.server.PathContainer.PathSegment) element.valueToMatch() else element.value()
+        }
         if (path == "/v1/journal" || path.startsWith("/v1/journal/")) {
             val project = authentication.authenticate(request.getHeader("Authorization"))
             if (project == null) { response.sendError(401); return }
@@ -30,7 +33,7 @@ class HttpHardening(private val authentication: ProjectAuthentication) : OncePer
         }
         // Require a bounded Content-Length for prototype JSON writes.
         // Chunked request bodies are deliberately unsupported.
-        if (request.method == "POST" && request.requestURI.removePrefix(request.contextPath).startsWith("/v1/")) {
+        if (request.method == "POST" && path.startsWith("/v1/")) {
             val length = request.contentLengthLong
             if (length < 0) { response.sendError(411); return }
             val max = 2 * 1024 * 1024
