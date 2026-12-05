@@ -40,3 +40,8 @@ jobs:
           npm install --ignore-scripts
           npx playwright install --with-deps chromium
           npm test
+          cd "$GITHUB_WORKSPACE"
+          export TLS_CERT_DIR="$(mktemp -d)"
+          trap 'docker compose -f compose.yaml -f compose.app.yaml -f compose.proxy.yaml down -v; rm -rf "$TLS_CERT_DIR"' EXIT
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost -addext 'subjectAltName=IP:127.0.0.1' -keyout "$TLS_CERT_DIR/key.pem" -out "$TLS_CERT_DIR/cert.pem"
+          bash scripts/test-local-proxy.sh
