@@ -13,7 +13,7 @@ P0 blocks alpha; P1 resolve before affected feature or alpha; P2 evidence-driven
 | TD-08 | P1 | Open | Stable API error contract before SDK |
 | TD-09 | P1 | Open | Lockfiles, dependency audit, image provenance |
 | TD-10 | P0 | Partial | Body/parser/auth/network/concurrency verified PR34–37; local key lifecycle verified PR38; local retention/restore policy PR42; PR43 local TLS/rate/timeout proxy CI passed; production exposure remains blocked |
-| TD-11 | P1 | Implemented; snapshot contract CI pending | PR48 canonical equality verified; explicit caller completeness/coordination/watermark declarations and inconclusive reports added. No server completeness or historical alignment guarantee; verify cumulative CI |
+| TD-11 | P1 | Implemented at PR49; local suite verified | PR48 canonical equality verified; explicit caller completeness/coordination/watermark declarations and inconclusive reports added. 62 server tests passed locally; remote evidence tracked in PR49. No server completeness or historical alignment guarantee; repeat cumulative CI on integration candidate |
 | TD-12 | P2 | Deferred | Benchmark project lock |
 | TD-13 | P2 | Deferred | Helm/advanced observability v0.2; alpha baseline health |
 | TD-14 | P3 | Deferred | External KMS v0.4 |
