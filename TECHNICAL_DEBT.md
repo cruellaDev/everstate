@@ -3,11 +3,11 @@ P0 blocks alpha; P1 resolve before affected feature or alpha; P2 evidence-driven
 
 | ID | Priority | Status | Exit criterion |
 |---|---|---|---|
-| TD-01 | P0 | Verified at PR44 | All three CI green; repeat on integration candidate |
+| TD-01 | P0 | Verified at PR45 | All three CI green; repeat on integration candidate |
 | TD-02 | P0 | Verified packaged path | Separate migration/runtime and deployed privilege assertion; TD-19 covers remaining paths |
 | TD-03 | P0 | Verified at PR41 | Persist/verify/corruption and independent resource checkpoint CI green |
 | TD-04 | P0 | Verified at PR32 | Negative HTTP auth and tenant tests every endpoint |
-| TD-05 | P1 | Partial | Fixed digest vector, bounded numeric/Unicode/duplicate input, explicit legacy upgrade |
+| TD-05 | P1 | Partial; PR46 CI pending | Fixed digest vector, bounded numeric/Unicode/duplicate input, explicit legacy upgrade |
 | TD-06 | P1 | Verified at PR20 | Same-key/version race tests; rerun cumulative CI |
 | TD-07 | P1 | Open | Cumulative review, independent review, owner approval |
 | TD-08 | P1 | Open | Stable API error contract before SDK |
@@ -21,7 +21,7 @@ P0 blocks alpha; P1 resolve before affected feature or alpha; P2 evidence-driven
 | TD-16 | P0 | Verified at PR33 | Inject post-insert failure and verify atomic rollback |
 | TD-17 | P1 | Verified at PR40 | Absolute verification budget, corrupt head and malformed record tests |
 | TD-18 | P1 | Verified at PR39 | Require digest for new inserts, preserve legacy, document trusted writer |
-| TD-19 | P1 | Partial; PR44 verified, PR45 CI pending | Validate existing role and upgrade grants, secret handling |
+| TD-19 | P1 | Partial; PR44/45 CI verified, updated review pending | Validate existing role and upgrade grants, secret handling |
 | TD-20 | P1 | Verified at PR41 | Independent checkpoint export/comparison and explicit trust limits |
 
 Green CI is not production readiness. Close only with evidence.
