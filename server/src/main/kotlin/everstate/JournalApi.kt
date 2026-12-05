@@ -11,7 +11,7 @@ import java.util.UUID
 @RestController
 @RequestMapping("/v1/journal")
 class JournalApi(private val journal: Journal, private val jdbc: JdbcTemplate,
-                 private val mapper: ObjectMapper, private val reconciliation: Reconciliation, private val integrity: Integrity) {
+                 private val mapper: ObjectMapper, private val reconciliation: Reconciliation, private val integrity: Integrity, private val checkpoints: Checkpoints) {
     private fun project(project: UUID?): UUID =
         project ?: throw ResponseStatusException(HttpStatus.UNAUTHORIZED)
 
@@ -44,6 +44,17 @@ class JournalApi(private val journal: Journal, private val jdbc: JdbcTemplate,
     fun verify(@RequestAttribute("everstate.authenticatedProject", required = false) authenticatedProject: UUID?,
                @PathVariable type: String, @PathVariable id: String): IntegrityResult =
         integrity.verify(project(authenticatedProject), type, id)
+
+    @GetMapping("/{type}/{id}/checkpoint")
+    fun checkpoint(@RequestAttribute("everstate.authenticatedProject", required = false) authenticatedProject: UUID?,
+                   @PathVariable type: String, @PathVariable id: String): Checkpoint =
+        checkpoints.export(project(authenticatedProject), type, id)
+
+    @PostMapping("/{type}/{id}/checkpoint/compare")
+    fun compareCheckpoint(@RequestAttribute("everstate.authenticatedProject", required = false) authenticatedProject: UUID?,
+                          @PathVariable type: String, @PathVariable id: String,
+                          @RequestBody checkpoint: Checkpoint): CheckpointComparison =
+        checkpoints.compare(project(authenticatedProject), type, id, checkpoint)
 
     @PostMapping("/reconcile")
     fun preview(@RequestAttribute("everstate.authenticatedProject", required = false) authenticatedProject: UUID?,
