@@ -3,7 +3,7 @@ P0 blocks alpha; P1 resolve before affected feature or alpha; P2 evidence-driven
 
 | ID | Priority | Status | Exit criterion |
 |---|---|---|---|
-| TD-01 | P0 | Verified at PR42 | All three CI green; repeat on integration candidate |
+| TD-01 | P0 | Verified at PR43 | All three CI green; repeat on integration candidate |
 | TD-02 | P0 | Verified packaged path | Separate migration/runtime and deployed privilege assertion; TD-19 covers remaining paths |
 | TD-03 | P0 | Verified at PR41 | Persist/verify/corruption and independent resource checkpoint CI green |
 | TD-04 | P0 | Verified at PR32 | Negative HTTP auth and tenant tests every endpoint |
@@ -12,7 +12,7 @@ P0 blocks alpha; P1 resolve before affected feature or alpha; P2 evidence-driven
 | TD-07 | P1 | Open | Cumulative review, independent review, owner approval |
 | TD-08 | P1 | Open | Stable API error contract before SDK |
 | TD-09 | P1 | Open | Lockfiles, dependency audit, image provenance |
-| TD-10 | P0 | Partial | Body/parser/auth/network/concurrency verified PR34–37; local key lifecycle verified PR38; local retention/restore policy PR42; PR43 local TLS/rate/timeout proxy CI pending; production exposure remains blocked |
+| TD-10 | P0 | Partial | Body/parser/auth/network/concurrency verified PR34–37; local key lifecycle verified PR38; local retention/restore policy PR42; PR43 local TLS/rate/timeout proxy CI passed; production exposure remains blocked |
 | TD-11 | P1 | Open | Canonical equality, explicit snapshot completeness/watermark contract |
 | TD-12 | P2 | Deferred | Benchmark project lock |
 | TD-13 | P2 | Deferred | Helm/advanced observability v0.2; alpha baseline health |
@@ -21,7 +21,7 @@ P0 blocks alpha; P1 resolve before affected feature or alpha; P2 evidence-driven
 | TD-16 | P0 | Verified at PR33 | Inject post-insert failure and verify atomic rollback |
 | TD-17 | P1 | Verified at PR40 | Absolute verification budget, corrupt head and malformed record tests |
 | TD-18 | P1 | Verified at PR39 | Require digest for new inserts, preserve legacy, document trusted writer |
-| TD-19 | P1 | Open | Validate existing role and upgrade grants, secret handling |
+| TD-19 | P1 | Partial; PR44 CI pending | Validate existing role and upgrade grants, secret handling |
 | TD-20 | P1 | Verified at PR41 | Independent checkpoint export/comparison and explicit trust limits |
 
 Green CI is not production readiness. Close only with evidence.
