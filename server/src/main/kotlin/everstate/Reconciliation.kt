@@ -24,6 +24,9 @@ class Reconciliation(private val jdbc: JdbcTemplate, private val mapper: ObjectM
         require(type.isNotBlank() && type.length <= 256 && snapshot.size <= 1000)
         require(snapshot.all { it.resourceId.isNotBlank() && it.resourceId.length <= 256 &&
             it.version >= 0 && it.payload.isObject })
+        snapshot.forEach {
+            JournalInput.validate(AppendRequest(type, it.resourceId, 0, "snapshot", "SNAPSHOT", it.payload))
+        }
         val observed = snapshot.associateBy { it.resourceId }
         require(observed.size == snapshot.size) { "Duplicate snapshot resource" }
         val heads = jdbc.query("""SELECT resource_id, version FROM resource_heads
@@ -63,7 +66,7 @@ class Reconciliation(private val jdbc: JdbcTemplate, private val mapper: ObjectM
                 local == null -> "MISSING_FROM_SNAPSHOT"
                 local.version < remote.version -> "STALE"
                 local.version > remote.version -> "AHEAD_OF_JOURNAL"
-                local.payload != remote.payload -> "PAYLOAD_MISMATCH"
+                !CanonicalPayload.encode(local.payload).contentEquals(CanonicalPayload.encode(remote.payload)) -> "PAYLOAD_MISMATCH"
                 else -> null
             }
             kind?.let { Difference(id, it, local?.version, remote?.version, remote?.operation) }
