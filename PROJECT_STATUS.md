@@ -1,6 +1,6 @@
 # Project status
 
-2026-12-05 — pre-alpha; PRs #1–44 stacked, not merged. First targeted architecture review recorded in docs/reviews/2026-12-04-architecture-review.md.
+2026-12-05 — pre-alpha; PRs #1–47 stacked, not merged. First targeted architecture review recorded in docs/reviews/2026-12-04-architecture-review.md.
 - PR44 head bc1a631 cumulative Server (47532421646), Quickstart (47532421654), Container/Browser (47532421656) passed; Codex code review no findings.
 - Journal, reconciliation/report, restore demo, dashboard, packaged runtime/migration separation, digest persistence and verification implemented.
 - Corruption tests passed in Server CI; recovery integrity gating passed PR31; HTTP tenant isolation passed PR32; PR41 independent per-resource checkpoint verified. PR42 documents local retention and isolated restore/key rotation; PR43 adds optional loopback TLS proxy and smoke checks (CI passed); external exposure remains blocked.
@@ -12,3 +12,5 @@
 - PR45 reconciles stale table, column, schema and migration history grants in the dedicated local database; CI pending.
 
 - PR45 f3e1a93 all three CI passed (47533416007, 47533415968, 47533415965); updated code review requested. PR46 pins independent digest vector and validates input before SQL; CI pending.
+
+- PR45 updated review passed; PR46 and PR47 all three CI and code review passed. PR47 head beff123: Server 47538811497, Quickstart 47538811499, Container 47538811616. Legacy policy is fail closed, no retained-chain migration. PR48 canonical comparison pending CI; snapshot completeness contract remains open.
