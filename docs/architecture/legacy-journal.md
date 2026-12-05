@@ -1,0 +1,3 @@
+# Legacy journal policy
+
+Pre-alpha upgrades preserve undigested historical entries. Exact idempotent replay returns the original entry, not evidence of integrity. New appends to an undigested resource are rejected; integrity returns UNVERIFIED_LEGACY and reconciliation fails closed. Do not synthesize historical digests or silently backfill. For disposable development databases, explicitly initialize a fresh database; for retained history, keep it read-only and preserve independent evidence. A supported migration of retained legacy chains is not provided in alpha. Never delete retained data merely to pass verification.
