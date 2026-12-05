@@ -59,12 +59,12 @@ class JournalApi(private val journal: Journal, private val jdbc: JdbcTemplate,
     @PostMapping("/reconcile")
     fun preview(@RequestAttribute("everstate.authenticatedProject", required = false) authenticatedProject: UUID?,
                 @RequestBody request: PreviewRequest): ReconciliationReport =
-        reconciliation.compare(project(authenticatedProject), request.resourceType, request.resources)
+        reconciliation.compare(project(authenticatedProject), request.resourceType, request.resources, request.snapshotContext)
 
     @PostMapping("/reconcile/report")
     fun report(@RequestAttribute("everstate.authenticatedProject", required = false) authenticatedProject: UUID?,
                @RequestBody request: PreviewRequest): org.springframework.http.ResponseEntity<RecoveryReport> {
-        val result = reconciliation.compare(project(authenticatedProject), request.resourceType, request.resources)
+        val result = reconciliation.compare(project(authenticatedProject), request.resourceType, request.resources, request.snapshotContext)
         return org.springframework.http.ResponseEntity.ok()
             .header("Content-Disposition", "attachment; filename=everstate-recovery-report.json")
             .header("Cache-Control", "no-store")
@@ -83,4 +83,5 @@ class JournalApi(private val journal: Journal, private val jdbc: JdbcTemplate,
 data class HistoryEntry(val id: UUID, val version: Long, val operation: String,
                         val payload: JsonNode, val recordedAt: String)
 
-data class PreviewRequest(val resourceType: String, val resources: List<SnapshotResource>)
+data class PreviewRequest(val resourceType: String, val resources: List<SnapshotResource>,
+                          val snapshotContext: SnapshotContext = SnapshotContext())

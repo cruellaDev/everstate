@@ -11,16 +11,36 @@ import java.util.UUID
 data class SnapshotResource(val resourceId: String, val version: Long, val payload: JsonNode)
 data class Difference(val resourceId: String, val kind: String, val observedVersion: Long?,
                       val journalVersion: Long?, val operation: String?, val action: String = "REVIEW")
-data class ReconciliationReport(val differences: List<Difference>, val compared: Int)
+enum class SnapshotCompleteness { UNKNOWN, COMPLETE, PARTIAL }
+enum class SnapshotConsistency { UNKNOWN, QUIESCED, WATERMARK }
+data class SnapshotContext(val completeness: SnapshotCompleteness = SnapshotCompleteness.UNKNOWN,
+                           val consistency: SnapshotConsistency = SnapshotConsistency.UNKNOWN,
+                           val watermark: String? = null) {
+    fun validate() {
+        require(if (consistency == SnapshotConsistency.WATERMARK)
+            watermark != null && watermark.isNotBlank() && watermark.length <= 256
+            else watermark == null) { "Watermark must accompany WATERMARK consistency only" }
+    }
+    fun supportsAbsence() = completeness == SnapshotCompleteness.COMPLETE &&
+        consistency != SnapshotConsistency.UNKNOWN
+}
+data class ReconciliationReport(val differences: List<Difference>, val compared: Int,
+                                val snapshotContext: SnapshotContext = SnapshotContext()) {
+    val snapshotAssessment: String get() = if (snapshotContext.supportsAbsence()) "CALLER_ASSERTED" else "INCONCLUSIVE"
+    val snapshotWarning: String get() = "Snapshot completeness and coordination are caller assertions, not server-verified. " +
+        "Watermarks are opaque evidence references; journal comparison uses current heads, not historical watermark state. " +
+        if (snapshotContext.supportsAbsence()) "Verify authoritative state before recovery."
+        else "Snapshot absence is unconfirmed; even zero differences does not establish consistency."
+}
 private data class JournalState(val resourceId: String, val version: Long,
                                 val operation: String, val payload: JsonNode)
 
 @Service
 class Reconciliation(private val jdbc: JdbcTemplate, private val mapper: ObjectMapper, private val integrity: Integrity) {
-    // Snapshot must be complete for the requested type. Missing means absent
-    // from the supplied snapshot, not proof that the external resource is gone.
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ, timeout = 30)
-    fun compare(project: UUID, type: String, snapshot: List<SnapshotResource>): ReconciliationReport {
+    fun compare(project: UUID, type: String, snapshot: List<SnapshotResource>,
+                context: SnapshotContext = SnapshotContext()): ReconciliationReport {
+        context.validate()
         require(type.isNotBlank() && type.length <= 256 && snapshot.size <= 1000)
         require(snapshot.all { it.resourceId.isNotBlank() && it.resourceId.length <= 256 &&
             it.version >= 0 && it.payload.isObject })
@@ -63,7 +83,7 @@ class Reconciliation(private val jdbc: JdbcTemplate, private val mapper: ObjectM
                 remote == null -> "UNTRACKED"
                 remote.operation in setOf("REVOKED", "DELETED") ->
                     if (local == null) null else "REVOKED_OR_DELETED_PRESENT"
-                local == null -> "MISSING_FROM_SNAPSHOT"
+                local == null -> if (context.supportsAbsence()) "MISSING_FROM_SNAPSHOT" else "SNAPSHOT_ABSENCE_UNCONFIRMED"
                 local.version < remote.version -> "STALE"
                 local.version > remote.version -> "AHEAD_OF_JOURNAL"
                 !CanonicalPayload.encode(local.payload).contentEquals(CanonicalPayload.encode(remote.payload)) -> "PAYLOAD_MISMATCH"
@@ -71,6 +91,6 @@ class Reconciliation(private val jdbc: JdbcTemplate, private val mapper: ObjectM
             }
             kind?.let { Difference(id, it, local?.version, remote?.version, remote?.operation) }
         }
-        return ReconciliationReport(differences, ids.size)
+        return ReconciliationReport(differences, ids.size, context)
     }
 }

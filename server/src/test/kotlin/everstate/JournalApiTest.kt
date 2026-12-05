@@ -172,4 +172,33 @@ class JournalApiTest {
         mvc.perform(get("/v1/journal/installation/one/integrity").header("Authorization", "Bearer " + token))
             .andExpect(status().isOk).andExpect(jsonPath("$.status").value("VALID"))
     }
+
+    @Test fun snapshotContextIsValidatedAndExportedByBothEndpoints() {
+        val token = key()
+        val invalid = listOf("null", "{\"completeness\":null}", "{\"consistency\":null}",
+            "{\"completeness\":\"ALL\"}", "{\"consistency\":\"WATERMARK\"}",
+            "{\"completeness\":1,\"consistency\":1}", "{\"completeness\":\"1\",\"consistency\":\"1\"}",
+            "{\"consistency\":\"WATERMARK\",\"watermark\":\" \"}",
+            "{\"consistency\":\"QUIESCED\",\"watermark\":\"unexpected\"}")
+        for (endpoint in listOf("/v1/journal/reconcile", "/v1/journal/reconcile/report")) {
+            for (context in invalid) {
+                mvc.perform(post(endpoint).header("Authorization", "Bearer " + token)
+                    .contentType("application/json")
+                    .content("""{"resourceType":"installation","resources":[],"snapshotContext":$context}"""))
+                    .andExpect(status().isBadRequest)
+            }
+            mvc.perform(post(endpoint).header("Authorization", "Bearer " + token)
+                .contentType("application/json").content(snapshot))
+                .andExpect(status().isOk)
+                .andExpect(jsonPath("$.snapshotAssessment").value("INCONCLUSIVE"))
+                .andExpect(jsonPath("$.snapshotContext.completeness").value("UNKNOWN"))
+            mvc.perform(post(endpoint).header("Authorization", "Bearer " + token)
+                .contentType("application/json")
+                .content("""{"resourceType":"installation","resources":[],"snapshotContext":{
+                    "completeness":"COMPLETE","consistency":"WATERMARK","watermark":"backup-42"}}"""))
+                .andExpect(status().isOk)
+                .andExpect(jsonPath("$.snapshotAssessment").value("CALLER_ASSERTED"))
+                .andExpect(jsonPath("$.snapshotContext.watermark").value("backup-42"))
+        }
+    }
 }

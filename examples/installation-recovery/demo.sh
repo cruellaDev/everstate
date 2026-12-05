@@ -9,4 +9,4 @@ post() {
 post '' '{"resourceType":"installation","resourceId":"old","expectedVersion":0,"idempotencyKey":"demo-old-1","operation":"REGISTERED","payload":{"status":"ACTIVE"}}'
 post '' '{"resourceType":"installation","resourceId":"new","expectedVersion":0,"idempotencyKey":"demo-new-1","operation":"REGISTERED","payload":{"status":"ACTIVE"}}'
 post '' '{"resourceType":"installation","resourceId":"old","expectedVersion":1,"idempotencyKey":"demo-old-2","operation":"REVOKED","payload":{"status":"REVOKED"}}'
-post '/reconcile' '{"resourceType":"installation","resources":[{"resourceId":"old","version":1,"payload":{"status":"ACTIVE"}}]}'
+post '/reconcile' '{"resourceType":"installation","snapshotContext":{"completeness":"COMPLETE","consistency":"QUIESCED"},"resources":[{"resourceId":"old","version":1,"payload":{"status":"ACTIVE"}}]}'

@@ -65,7 +65,8 @@ class DatabaseRestoreTest {
             val (id, version, status) = it.split("|")
             SnapshotResource(id, version.toLong(), mapper.createObjectNode().put("status",status))
         }
-        val report = reconciliation.compare(project,"installation",snapshot)
+        val report = reconciliation.compare(project,"installation",snapshot,
+            SnapshotContext(SnapshotCompleteness.COMPLETE, SnapshotConsistency.QUIESCED))
         assertEquals(mapOf("new" to "MISSING_FROM_SNAPSHOT",
             "old" to "REVOKED_OR_DELETED_PRESENT"),
             report.differences.associate { it.resourceId to it.kind })

@@ -1,0 +1,37 @@
+package everstate
+
+import com.fasterxml.jackson.databind.ObjectMapper
+import org.junit.jupiter.api.Assertions.*
+import org.junit.jupiter.api.Test
+import org.mockito.Mockito.*
+import org.springframework.jdbc.core.JdbcTemplate
+import java.util.UUID
+
+class SnapshotContextTest {
+    @Test fun invalidWatermarkCombinationsFailBeforeDatabaseAccess() {
+        val jdbc = mock(JdbcTemplate::class.java)
+        val integrity = mock(Integrity::class.java)
+        val reconciliation = Reconciliation(jdbc, ObjectMapper(), integrity)
+        val invalid = listOf(
+            SnapshotContext(consistency = SnapshotConsistency.WATERMARK),
+            SnapshotContext(consistency = SnapshotConsistency.WATERMARK, watermark = " "),
+            SnapshotContext(consistency = SnapshotConsistency.WATERMARK, watermark = "x".repeat(257)),
+            SnapshotContext(watermark = "uncoordinated"),
+            SnapshotContext(consistency = SnapshotConsistency.QUIESCED, watermark = "unexpected")
+        )
+        for (context in invalid) {
+            assertThrows(IllegalArgumentException::class.java) {
+                reconciliation.compare(UUID.randomUUID(), "installation", emptyList(), context)
+            }
+        }
+        verifyNoInteractions(jdbc, integrity)
+    }
+
+    @Test fun emptyComparisonDoesNotProveSnapshotConsistency() {
+        val report = RecoveryReport.create("installation", ReconciliationReport(emptyList(), 0))
+        assertEquals(2, report.schemaVersion)
+        assertEquals("INCONCLUSIVE", report.snapshotAssessment)
+        assertTrue(report.snapshotWarning.contains("zero differences"))
+        assertTrue(report.snapshotWarning.contains("not server-verified"))
+    }
+}

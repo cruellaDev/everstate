@@ -65,7 +65,7 @@ class IntegrityTest {
         assertThrows(JournalConflict::class.java) { reconciliation.compare(project, "installation", emptyList()) }
     }
     @Test fun recoveryAcceptsValidChain() {
-        assertEquals("MISSING_FROM_SNAPSHOT", reconciliation.compare(project, "installation", emptyList()).differences.single().kind)
+        assertEquals("SNAPSHOT_ABSENCE_UNCONFIRMED", reconciliation.compare(project, "installation", emptyList()).differences.single().kind)
     }
     @Test fun validChain() {
         assertEquals(IntegrityResult("VALID", 3, 3), verify())

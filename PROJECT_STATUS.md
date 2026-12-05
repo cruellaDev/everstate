@@ -13,4 +13,7 @@
 
 - PR45 f3e1a93 all three CI passed (47533416007, 47533415968, 47533415965); updated code review requested. PR46 pins independent digest vector and validates input before SQL; CI pending.
 
-- PR45 updated review passed; PR46 and PR47 all three CI and code review passed. PR47 head beff123: Server 47538811497, Quickstart 47538811499, Container 47538811616. Legacy policy is fail closed, no retained-chain migration. PR48 canonical comparison pending CI; snapshot completeness contract remains open.
+- PR45 updated review passed; PR46 and PR47 all three CI and code review passed. PR47 head beff123: Server 47538811497, Quickstart 47538811499, Container 47538811616. Legacy policy is fail closed, no retained-chain migration.
+
+2026-12-06 — PR48 head a6986c4 verified: Server 47539479030, Quickstart 47539479009, Container/Browser 47539478931 all succeeded; Codex review completed on the same head with no findings and no inline review threads.
+- TD-11 snapshot context implemented on a separate branch stacked on PR48: caller completeness/coordination declarations, opaque watermark reference, explicit inconclusive absence, schema 2 report metadata and dashboard warning. Server does not verify completeness or query historical watermark state. Regression coverage includes declaration combinations, validation before SQL, HTTP export parity, and existing restore/integrity/browser paths. New branch validation pending; no merge, deployment, or release approved.

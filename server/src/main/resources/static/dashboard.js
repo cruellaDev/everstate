@@ -32,7 +32,7 @@ form.addEventListener("submit", async event => {
       byId("rows").append(row);
     }
     byId("summary").textContent = report.compared + " compared · " + report.items.length + " differences";
-    byId("status").textContent = report.warning;
+    byId("status").textContent = report.warning + " " + report.snapshotWarning;
     byId("result").hidden = false;
     download.disabled = false;
   } catch (error) { byId("status").textContent = error.message; }
