@@ -147,4 +147,29 @@ class JournalApiTest {
         mvc.perform(post(endpoint + "/compare").header("Authorization", "Bearer " + b)
             .contentType("application/json").content(checkpoint)).andExpect(status().isBadRequest)
     }
+
+    @Test fun invalidDigestInputsLeaveNoJournalOrHead() {
+        val token = key()
+        val project = jdbc.queryForObject("SELECT project_id FROM api_keys WHERE key_hash = ?",
+            UUID::class.java, MessageDigest.getInstance("SHA-256").digest(token.toByteArray()))!!
+        val invalid = listOf(
+            body.replace("ACTIVE", "\\u0000"),
+            body.replace("ACTIVE", "\\uD800"),
+            body.replace("\"one\"", "\"one\\u0000\""),
+            body.replace("\"ACTIVE\"", "1e131072"),
+            body.replace("\"ACTIVE\"", "1e-16384")
+        )
+        for (request in invalid) {
+            mvc.perform(post("/v1/journal").header("Authorization", "Bearer " + token)
+                .contentType("application/json").content(request)).andExpect(status().isBadRequest)
+            org.junit.jupiter.api.Assertions.assertEquals(0, jdbc.queryForObject(
+                "SELECT count(*) FROM journal_entries WHERE project_id=?", Int::class.java, project))
+            org.junit.jupiter.api.Assertions.assertEquals(0, jdbc.queryForObject(
+                "SELECT count(*) FROM resource_heads WHERE project_id=?", Int::class.java, project))
+        }
+        mvc.perform(post("/v1/journal").header("Authorization", "Bearer " + token)
+            .contentType("application/json").content(body)).andExpect(status().isOk)
+        mvc.perform(get("/v1/journal/installation/one/integrity").header("Authorization", "Bearer " + token))
+            .andExpect(status().isOk).andExpect(jsonPath("$.status").value("VALID"))
+    }
 }
