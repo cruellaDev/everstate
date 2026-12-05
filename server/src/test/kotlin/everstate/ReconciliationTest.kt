@@ -47,4 +47,21 @@ class ReconciliationTest {
             "stale" to "STALE"), report.differences.associate { it.resourceId to it.kind })
         assertTrue(report.differences.all { it.action == "REVIEW" })
     }
+
+    @Test fun canonicalEqualityPreservesExactNumbersAndArrayOrder() {
+        val project = UUID.randomUUID()
+        jdbc.update("INSERT INTO projects(id) VALUES (?)", project)
+        val original = mapper.readTree("""{"n":1,"exact":0.123456789012345678901,"items":[1,2]}""")
+        journal.append(project, AppendRequest("installation", "one", 0, "key", "REGISTERED", original))
+        fun compare(json: String) = reconciliation.compare(project, "installation",
+            listOf(SnapshotResource("one", 1, mapper.readTree(json))))
+        assertTrue(compare("""{"items":[1.0,2],"exact":0.123456789012345678901,"n":1.00}""").differences.isEmpty())
+        for (json in listOf(
+            """{"n":1,"exact":0.123456789012345678902,"items":[1,2]}""",
+            """{"n":1,"exact":0.123456789012345678901,"items":[2,1]}""",
+            """{"n":"1","exact":0.123456789012345678901,"items":[1,2]}""")) {
+            assertEquals("PAYLOAD_MISMATCH", compare(json).differences.single().kind)
+        }
+        assertThrows(IllegalArgumentException::class.java) { compare("""{"n":1e131072}""") }
+    }
 }
