@@ -3,9 +3,9 @@ P0 blocks alpha; P1 resolve before affected feature or alpha; P2 evidence-driven
 
 | ID | Priority | Status | Exit criterion |
 |---|---|---|---|
-| TD-01 | P0 | Verified at PR39 | All three CI green; repeat on integration candidate |
+| TD-01 | P0 | Verified at PR40 | All three CI green; repeat on integration candidate |
 | TD-02 | P0 | Verified packaged path | Separate migration/runtime and deployed privilege assertion; TD-19 covers remaining paths |
-| TD-03 | P0 | Partial | Persist/verify/corruption CI green; TD-17/20 remain |
+| TD-03 | P0 | Partial | Persist/verify/corruption CI green; TD-20 pending |
 | TD-04 | P0 | Verified at PR32 | Negative HTTP auth and tenant tests every endpoint |
 | TD-05 | P1 | Partial | Fixed digest vector, bounded numeric/Unicode/duplicate input, explicit legacy upgrade |
 | TD-06 | P1 | Verified at PR20 | Same-key/version race tests; rerun cumulative CI |
@@ -19,9 +19,9 @@ P0 blocks alpha; P1 resolve before affected feature or alpha; P2 evidence-driven
 | TD-14 | P3 | Deferred | External KMS v0.4 |
 | TD-15 | P0 | Verified at PR31 | Recovery fails closed on missing/invalid/unverified journal evidence in same snapshot |
 | TD-16 | P0 | Verified at PR33 | Inject post-insert failure and verify atomic rollback |
-| TD-17 | P1 | PR40 CI pending | Absolute verification budget, corrupt head and malformed record tests |
+| TD-17 | P1 | Verified at PR40 | Absolute verification budget, corrupt head and malformed record tests |
 | TD-18 | P1 | Verified at PR39 | Require digest for new inserts, preserve legacy, document trusted writer |
 | TD-19 | P1 | Open | Validate existing role and upgrade grants, secret handling |
-| TD-20 | P1 | Open | Independent checkpoint export/comparison and explicit trust limits |
+| TD-20 | P1 | PR41 CI pending | Independent checkpoint export/comparison and explicit trust limits |
 
 Green CI is not production readiness. Close only with evidence.
