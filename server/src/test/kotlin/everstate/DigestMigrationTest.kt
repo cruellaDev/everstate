@@ -34,6 +34,16 @@ class DigestMigrationTest {
         }
         assertTrue(failure.mostSpecificCause.message.orEmpty().contains("New journal entries require a digest"))
         assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM journal_entries WHERE project_id=?", Int::class.java, project))
+        val journal = Journal(jdbc)
+        val payload = com.fasterxml.jackson.databind.ObjectMapper().readTree("{}")
+        val tx = org.springframework.transaction.support.TransactionTemplate(
+            org.springframework.jdbc.datasource.DataSourceTransactionManager(ds))
+        val replay = tx.execute { journal.append(project, AppendRequest("installation", "one", 0, "legacy", "REGISTERED", payload)) }
+        assertEquals(1L, replay!!.version)
+        assertThrows(JournalConflict::class.java) {
+            tx.execute { journal.append(project, AppendRequest("installation", "one", 1, "next", "REGISTERED", payload)) }
+        }
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM journal_entries WHERE project_id=?", Int::class.java, project))
         assertEquals("UNVERIFIED_LEGACY", Integrity(jdbc).verify(project, "installation", "one").status)
     }
 }
