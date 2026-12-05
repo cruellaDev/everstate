@@ -28,6 +28,7 @@ class IntegrityTest {
     }
     @Autowired lateinit var journal: Journal
     @Autowired lateinit var integrity: Integrity
+    @Autowired lateinit var checkpoints: Checkpoints
     @Autowired lateinit var reconciliation: Reconciliation
     @Autowired lateinit var jdbc: JdbcTemplate
     @Autowired lateinit var mapper: ObjectMapper
@@ -115,5 +116,32 @@ class IntegrityTest {
         corrupt("UPDATE journal_entries SET payload='$payload'::jsonb WHERE project_id=? AND version=2")
         assertEquals(IntegrityResult("INVALID", 1, 3, 2, "MALFORMED_RECORD"), verify())
         assertThrows(JournalConflict::class.java) { reconciliation.compare(project, "installation", emptyList()) }
+    }
+
+    @Test fun checkpointMatchesHistoricalPrefixAndDetectsRollback() {
+        val checkpoint = checkpoints.export(project, "installation", "one")
+        assertEquals(3L, checkpoint.version)
+        assertEquals("MATCH", checkpoints.compare(project, "installation", "one", checkpoint).status)
+        journal.append(project, AppendRequest("installation", "one", 3, "event-3", "REGISTERED", mapper.readTree("{}")))
+        assertEquals("MATCH_EXTENDED", checkpoints.compare(project, "installation", "one", checkpoint).status)
+        val later = checkpoints.export(project, "installation", "one")
+        corrupt("DELETE FROM journal_entries WHERE project_id=? AND version=4")
+        jdbc.update("UPDATE resource_heads SET version=3 WHERE project_id=?", project)
+        assertEquals("ROLLBACK", checkpoints.compare(project, "installation", "one", later).status)
+    }
+
+    @Test fun checkpointMismatchAndTenantBinding() {
+        val checkpoint = checkpoints.export(project, "installation", "one")
+        val different = checkpoint.copy(digest = "0".repeat(64))
+        assertEquals("MISMATCH", checkpoints.compare(project, "installation", "one", different).status)
+        assertThrows(IllegalArgumentException::class.java) {
+            checkpoints.compare(UUID.randomUUID(), "installation", "one", checkpoint)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            checkpoints.compare(project, "installation", "other", checkpoint)
+        }
+        corrupt("UPDATE journal_entries SET payload='{}'::jsonb WHERE project_id=? AND version=2")
+        assertEquals("UNVERIFIED", checkpoints.compare(project, "installation", "one", checkpoint).status)
+        assertThrows(JournalConflict::class.java) { checkpoints.export(project, "installation", "one") }
     }
 }
