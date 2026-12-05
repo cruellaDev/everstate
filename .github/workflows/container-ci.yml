@@ -32,7 +32,7 @@ jobs:
             sleep 2
           done
           if [[ "$ready" != true ]]; then docker compose -f compose.yaml -f compose.app.yaml logs server; exit 1; fi
-          bash scripts/assert-runtime-boundary.sh
+          bash scripts/test-runtime-grant-upgrade.sh
           export TOKEN="$(bash scripts/provision-local.sh | sed -n 's/^API key (shown once): //p')"
           echo "::add-mask::$TOKEN"
           bash examples/installation-recovery/demo.sh
