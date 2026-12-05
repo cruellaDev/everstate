@@ -34,4 +34,5 @@ report=json.loads(sys.stdin.read().strip().splitlines()[-1])
 assert {d["resourceId"]:d["kind"] for d in report["differences"]} == {"job-a":"STALE","job-b":"MISSING_FROM_SNAPSHOT"}, report
 assert all(d["action"]=="REVIEW" for d in report["differences"])
 '
+bash scripts/test-key-lifecycle.sh
 echo "Quickstart smoke test passed"
