@@ -67,6 +67,8 @@ class JournalApiTest {
             post("/v1/journal").contentType("application/json").content(body),
             get("/v1/journal/installation/one"),
             get("/v1/journal/installation/one/integrity"),
+            get("/v1/journal/installation/one/checkpoint"),
+            post("/v1/journal/installation/one/checkpoint/compare").contentType("application/json").content("{}"),
             post("/v1/journal/reconcile").contentType("application/json").content(snapshot),
             post("/v1/journal/reconcile/report").contentType("application/json").content(snapshot)
         )
@@ -128,5 +130,21 @@ class JournalApiTest {
             .andExpect(status().isPayloadTooLarge)
         mvc.perform(post(uri).header("Authorization", "Bearer " + token)
             .contentType("application/json").content(body)).andExpect(status().isOk)
+    }
+
+    @Test fun checkpointHttpIsolation() {
+        val a = key()
+        val b = key()
+        val endpoint = "/v1/journal/installation/one/checkpoint"
+        mvc.perform(post("/v1/journal").header("Authorization", "Bearer " + a)
+            .contentType("application/json").content(body)).andExpect(status().isOk)
+        val checkpoint = mvc.perform(get(endpoint).header("Authorization", "Bearer " + a))
+            .andExpect(status().isOk).andReturn().response.contentAsString
+        mvc.perform(get(endpoint).header("Authorization", "Bearer " + b)).andExpect(status().isConflict)
+        mvc.perform(post(endpoint + "/compare").header("Authorization", "Bearer " + a)
+            .contentType("application/json").content(checkpoint))
+            .andExpect(status().isOk).andExpect(jsonPath("$.status").value("MATCH"))
+        mvc.perform(post(endpoint + "/compare").header("Authorization", "Bearer " + b)
+            .contentType("application/json").content(checkpoint)).andExpect(status().isBadRequest)
     }
 }
