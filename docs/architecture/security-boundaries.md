@@ -1,8 +1,9 @@
-# Prototype security boundaries
+# Alpha security boundaries
 
-Local-only, not production ready. API keys are random 256-bit tokens stored as SHA-256 hashes.
-HTTP security headers and a 2 MiB declared body limit are applied; chunked API POSTs are rejected.
-A trusted reverse proxy must enforce actual body size, TLS, rate limits and request timeouts before external exposure.
-Database schema ownership currently allows mutation of journal history. Separate migration and runtime roles and test privileges before claiming append-only enforcement.
-No cryptographic tamper evidence, encrypted payload storage, automated retention, or key rotation API yet.
-Never store credentials or sensitive payloads in examples. Review dependencies and image provenance before release.
+Local-only, not production ready. Default host ports bind loopback; container-network peers and host administrators remain trusted. API keys are random 256-bit tokens stored as SHA-256 hashes. Local administrator scripts issue and revoke keys; in-flight authenticated requests may finish after revocation.
+
+HTTP security headers, bounded actual request buffering, parser limits, authentication before body parsing and a provisional per-instance concurrency cap are implemented. Chunked API POSTs are rejected. The concurrency cap is not a rate limit or slow-client defense. External exposure remains blocked until TLS, rate limits, request timeouts and deployment checks are implemented and tested.
+
+Packaged migration and runtime roles are separated; runtime journal mutation is denied. Privileged owners can bypass database guards. Hash chains and independently retained resource checkpoints provide tamper evidence within documented trust limits; see checkpoints.md.
+
+No encrypted payload storage or automated retention. See retention-and-restore.md for the local-only retention policy and restore/key revocation procedure. Never ingest secrets or sensitive customer data in alpha. Dependency and image provenance review remains required.
