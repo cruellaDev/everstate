@@ -1,7 +1,7 @@
 -- Run as migration owner after creating a dedicated LOGIN role named everstate_runtime.
 -- The runtime role must not own objects, inherit owner privileges, or be superuser.
 BEGIN;
-DO $
+DO $tag$
 DECLARE runtime pg_roles%ROWTYPE;
 BEGIN
  SELECT * INTO STRICT runtime FROM pg_roles WHERE rolname='everstate_runtime';
@@ -12,14 +12,14 @@ BEGIN
                AND refobjid=runtime.oid AND deptype='o') THEN
   RAISE EXCEPTION 'Unsafe runtime role';
  END IF;
-END $;
+END $tag$;
 REVOKE CREATE ON SCHEMA public FROM PUBLIC, everstate_runtime;
 REVOKE ALL ON flyway_schema_history FROM PUBLIC, everstate_runtime;
 
 REVOKE ALL ON projects, api_keys, resource_heads, journal_entries FROM PUBLIC;
 REVOKE ALL ON projects, api_keys, resource_heads, journal_entries FROM everstate_runtime;
 -- Table-level REVOKE does not remove independently granted column privileges.
-DO $
+DO $tag$
 DECLARE t record;
 BEGIN
  FOR t IN SELECT table_name, string_agg(quote_ident(column_name), ', ') AS cols
@@ -28,7 +28,7 @@ BEGIN
           GROUP BY table_name LOOP
   EXECUTE format('REVOKE ALL (%s) ON TABLE public.%I FROM PUBLIC, everstate_runtime', t.cols, t.table_name);
  END LOOP;
-END $;
+END $tag$;
 GRANT USAGE ON SCHEMA public TO everstate_runtime;
 GRANT SELECT ON projects TO everstate_runtime;
 GRANT SELECT ON api_keys TO everstate_runtime;
