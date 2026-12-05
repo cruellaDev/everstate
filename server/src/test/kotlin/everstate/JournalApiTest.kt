@@ -201,4 +201,33 @@ class JournalApiTest {
                 .andExpect(jsonPath("$.snapshotContext.watermark").value("backup-42"))
         }
     }
+
+    @Test fun snapshotTextValidationRejectsInvalidUnicodeAndWatermarkCoercion() {
+        val token = key()
+        val badText = listOf("\"a\\u0000b\"", "\"\\uD800\"", "\"\\uDC00\"")
+        for (endpoint in listOf("/v1/journal/reconcile", "/v1/journal/reconcile/report")) {
+            for (resources in listOf("[]", """[{"resourceId":"one","version":1,"payload":{}}]""")) {
+                for (type in badText) {
+                    mvc.perform(post(endpoint).header("Authorization", "Bearer " + token)
+                        .contentType("application/json")
+                        .content("""{"resourceType":$type,"resources":$resources}"""))
+                        .andExpect(status().isBadRequest)
+                }
+            }
+            for (watermark in badText + listOf("42", "1.5", "true", "false", "[]", "{}")) {
+                mvc.perform(post(endpoint).header("Authorization", "Bearer " + token)
+                    .contentType("application/json")
+                    .content("""{"resourceType":"installation","resources":[],"snapshotContext":{
+                        "completeness":"COMPLETE","consistency":"WATERMARK","watermark":$watermark}}"""))
+                    .andExpect(status().isBadRequest)
+            }
+            mvc.perform(post(endpoint).header("Authorization", "Bearer " + token)
+                .contentType("application/json")
+                .content("""{"resourceType":"설치😀","resources":[],"snapshotContext":{
+                    "completeness":"COMPLETE","consistency":"WATERMARK","watermark":"백업😀-42"}}"""))
+                .andExpect(status().isOk)
+                .andExpect(jsonPath("$.snapshotContext.watermark").value("백업😀-42"))
+                .andExpect(jsonPath("$.snapshotAssessment").value("CALLER_ASSERTED"))
+        }
+    }
 }

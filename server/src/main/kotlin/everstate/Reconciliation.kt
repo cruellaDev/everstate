@@ -2,6 +2,11 @@ package everstate
 
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.core.JsonParser
+import com.fasterxml.jackson.core.JsonToken
+import com.fasterxml.jackson.databind.DeserializationContext
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize
+import com.fasterxml.jackson.databind.deser.std.StdScalarDeserializer
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -13,13 +18,22 @@ data class Difference(val resourceId: String, val kind: String, val observedVers
                       val journalVersion: Long?, val operation: String?, val action: String = "REVIEW")
 enum class SnapshotCompleteness { UNKNOWN, COMPLETE, PARTIAL }
 enum class SnapshotConsistency { UNKNOWN, QUIESCED, WATERMARK }
+class WatermarkDeserializer : StdScalarDeserializer<String>(String::class.java) {
+    override fun deserialize(parser: JsonParser, context: DeserializationContext): String {
+        if (!parser.hasToken(JsonToken.VALUE_STRING))
+            return context.reportInputMismatch(String::class.java, "Watermark must be a JSON string")
+        return parser.text
+    }
+}
 data class SnapshotContext(val completeness: SnapshotCompleteness = SnapshotCompleteness.UNKNOWN,
                            val consistency: SnapshotConsistency = SnapshotConsistency.UNKNOWN,
+                           @param:JsonDeserialize(using = WatermarkDeserializer::class)
                            val watermark: String? = null) {
     fun validate() {
         require(if (consistency == SnapshotConsistency.WATERMARK)
             watermark != null && watermark.isNotBlank() && watermark.length <= 256
             else watermark == null) { "Watermark must accompany WATERMARK consistency only" }
+        watermark?.let(JournalInput::text)
     }
     fun supportsAbsence() = completeness == SnapshotCompleteness.COMPLETE &&
         consistency != SnapshotConsistency.UNKNOWN
@@ -42,6 +56,7 @@ class Reconciliation(private val jdbc: JdbcTemplate, private val mapper: ObjectM
                 context: SnapshotContext = SnapshotContext()): ReconciliationReport {
         context.validate()
         require(type.isNotBlank() && type.length <= 256 && snapshot.size <= 1000)
+        JournalInput.text(type)
         require(snapshot.all { it.resourceId.isNotBlank() && it.resourceId.length <= 256 &&
             it.version >= 0 && it.payload.isObject })
         snapshot.forEach {

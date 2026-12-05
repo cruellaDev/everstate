@@ -9,7 +9,7 @@ object JournalInput {
         payload(request.payload, 0)
     }
 
-    private fun text(value: String) {
+    internal fun text(value: String) {
         require(value.indexOf(0.toChar()) < 0) { "NUL is not supported" }
         require(String(value.toByteArray(Charsets.UTF_8), Charsets.UTF_8) == value) { "Invalid Unicode" }
     }

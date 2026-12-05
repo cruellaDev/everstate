@@ -16,12 +16,30 @@ class SnapshotContextTest {
             SnapshotContext(consistency = SnapshotConsistency.WATERMARK),
             SnapshotContext(consistency = SnapshotConsistency.WATERMARK, watermark = " "),
             SnapshotContext(consistency = SnapshotConsistency.WATERMARK, watermark = "x".repeat(257)),
+            SnapshotContext(consistency = SnapshotConsistency.WATERMARK, watermark = "a\u0000b"),
+            SnapshotContext(consistency = SnapshotConsistency.WATERMARK, watermark = "\uD800"),
+            SnapshotContext(consistency = SnapshotConsistency.WATERMARK, watermark = "\uDC00"),
             SnapshotContext(watermark = "uncoordinated"),
             SnapshotContext(consistency = SnapshotConsistency.QUIESCED, watermark = "unexpected")
         )
         for (context in invalid) {
             assertThrows(IllegalArgumentException::class.java) {
                 reconciliation.compare(UUID.randomUUID(), "installation", emptyList(), context)
+            }
+        }
+        verifyNoInteractions(jdbc, integrity)
+    }
+
+    @Test fun resourceTypeIsValidatedEvenWithoutSnapshotResources() {
+        val jdbc = mock(JdbcTemplate::class.java)
+        val integrity = mock(Integrity::class.java)
+        val mapper = ObjectMapper()
+        val reconciliation = Reconciliation(jdbc, mapper, integrity)
+        for (type in listOf("a\u0000b", "\uD800", "\uDC00")) {
+            for (resources in listOf(emptyList(), listOf(SnapshotResource("one", 1, mapper.createObjectNode())))) {
+                assertThrows(IllegalArgumentException::class.java) {
+                    reconciliation.compare(UUID.randomUUID(), type, resources)
+                }
             }
         }
         verifyNoInteractions(jdbc, integrity)
