@@ -1,0 +1,14 @@
+# Independent resource checkpoints
+
+GET /v1/journal/{type}/{id}/checkpoint exports schemaVersion, projectId, resourceType, resourceId, version and lowercase SHA-256 digest. Export requires a valid full chain. Save the JSON in independently controlled storage outside the journal database and its backup/restore and administrator trust boundary.
+
+POST /v1/journal/{type}/{id}/checkpoint/compare accepts that JSON. The authenticated project and route must match the checkpoint. Verification and digest lookup share one repeatable-read transaction.
+
+- MATCH: verified head equals checkpoint.
+- MATCH_EXTENDED: verified chain contains the trusted historical prefix.
+- ROLLBACK: verified current head is older.
+- MISMATCH: verified chain differs at the checkpoint version.
+- MISSING_RESOURCE: resource absent.
+- UNVERIFIED: current chain could not be verified.
+
+Only MATCH and MATCH_EXTENDED establish consistency with the supplied trusted checkpoint. A checkpoint is not signed, not automatically stored externally, and not proof of external business events. A compromised exporter or checkpoint store can defeat this control. Per-resource checkpoints do not establish project-wide completeness; retain an independent inventory if needed. No automatic recovery or replay follows comparison. Existing verification budgets apply.
