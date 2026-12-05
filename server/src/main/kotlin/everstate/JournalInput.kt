@@ -19,7 +19,7 @@ object JournalInput {
         when {
             node.isTextual -> text(node.textValue())
             node.isNumber -> {
-                require(!node.isNaN) { "Non-finite number" }
+                require(!node.isFloatingPointNumber || node.isBigDecimal || node.doubleValue().isFinite()) { "Non-finite number" }
                 val number = node.decimalValue()
                 val scale = number.scale().toLong()
                 val integerDigits = number.precision().toLong() - scale
