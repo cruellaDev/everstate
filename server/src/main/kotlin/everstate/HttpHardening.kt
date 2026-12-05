@@ -15,7 +15,7 @@ import org.springframework.web.filter.OncePerRequestFilter
 import org.springframework.web.util.ServletRequestPathUtils
 
 @Component
-class HttpHardening(private val authentication: ProjectAuthentication) : OncePerRequestFilter() {
+class HttpHardening(private val authentication: ProjectAuthentication, private val problems: ApiProblems) : OncePerRequestFilter() {
     private val permits = Semaphore(16)
 
     override fun doFilterInternal(request: HttpServletRequest, response: HttpServletResponse,
@@ -26,8 +26,13 @@ class HttpHardening(private val authentication: ProjectAuthentication) : OncePer
         response.setHeader("Content-Security-Policy",
             "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
         response.setHeader("Cache-Control", "no-store")
-        val path = ServletRequestPathUtils.parseAndCache(request).pathWithinApplication().elements().joinToString("") { element ->
-            if (element is org.springframework.http.server.PathContainer.PathSegment) element.valueToMatch() else element.value()
+        val path = try {
+            ServletRequestPathUtils.parseAndCache(request).pathWithinApplication().elements().joinToString("") { element ->
+                if (element is org.springframework.http.server.PathContainer.PathSegment) element.valueToMatch() else element.value()
+            }
+        } catch (_: IllegalArgumentException) {
+            problems.write(request, response, ApiError.INVALID_REQUEST)
+            return
         }
         if (!path.startsWith("/v1/")) {
             chain.doFilter(request, response)
@@ -36,11 +41,13 @@ class HttpHardening(private val authentication: ProjectAuthentication) : OncePer
         // Bound concurrent authentication, buffering and synchronous API work per instance.
         if (!permits.tryAcquire()) {
             response.setHeader("Retry-After", "1")
-            response.sendError(503)
+            problems.write(request, response, ApiError.SERVICE_BUSY)
             return
         }
         try {
             handleApi(request, response, chain, path)
+        } catch (exception: Exception) {
+            problems.write(request, response, problems.classify(exception))
         } finally {
             permits.release()
         }
@@ -50,22 +57,22 @@ class HttpHardening(private val authentication: ProjectAuthentication) : OncePer
                           chain: FilterChain, path: String) {
         if (path == "/v1/journal" || path.startsWith("/v1/journal/")) {
             val project = authentication.authenticate(request.getHeader("Authorization"))
-            if (project == null) { response.sendError(401); return }
+            if (project == null) { problems.write(request, response, ApiError.UNAUTHORIZED); return }
             request.setAttribute("everstate.authenticatedProject", project)
         }
         // Require a bounded Content-Length for prototype JSON writes.
         // Chunked request bodies are deliberately unsupported.
         if (request.method == "POST" && path.startsWith("/v1/")) {
             val length = request.contentLengthLong
-            if (length < 0) { response.sendError(411); return }
+            if (length < 0) { problems.write(request, response, ApiError.LENGTH_REQUIRED); return }
             val max = 2 * 1024 * 1024
-            if (length > max) { response.sendError(413); return }
+            if (length > max) { problems.write(request, response, ApiError.PAYLOAD_TOO_LARGE); return }
             if (request.getHeader("Content-Encoding")?.equals("identity", ignoreCase = true) == false) {
-                response.sendError(415); return
+                problems.write(request, response, ApiError.UNSUPPORTED_CONTENT_ENCODING); return
             }
             val body = request.inputStream.readNBytes(max + 1)
-            if (body.size > max) { response.sendError(413); return }
-            if (body.size.toLong() != length) { response.sendError(400); return }
+            if (body.size > max) { problems.write(request, response, ApiError.PAYLOAD_TOO_LARGE); return }
+            if (body.size.toLong() != length) { problems.write(request, response, ApiError.INVALID_REQUEST); return }
             chain.doFilter(BufferedJsonRequest(request, body), response)
             return
         }

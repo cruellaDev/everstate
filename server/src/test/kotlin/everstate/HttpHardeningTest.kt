@@ -1,16 +1,38 @@
 package everstate
 
+import com.fasterxml.jackson.databind.ObjectMapper
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
+import org.springframework.http.HttpStatus
+import org.springframework.http.ProblemDetail
+import org.springframework.http.converter.json.ProblemDetailJacksonMixin
 import org.springframework.mock.web.MockHttpServletRequest
 import org.springframework.mock.web.MockHttpServletResponse
 import org.springframework.mock.web.MockFilterChain
+import java.util.Locale
 
 class HttpHardeningTest {
+    private val mapper = ObjectMapper().addMixIn(ProblemDetail::class.java, ProblemDetailJacksonMixin::class.java)
     private val authentication = org.mockito.Mockito.mock(ProjectAuthentication::class.java)
     private fun filter(): HttpHardening {
         org.mockito.Mockito.`when`(authentication.authenticate(null)).thenReturn(java.util.UUID.randomUUID())
-        return HttpHardening(authentication)
+        return HttpHardening(authentication, ApiProblems(mapper))
+    }
+    private fun problem(response: MockHttpServletResponse, status: Int, code: String) {
+        assertEquals(status, response.status)
+        assertTrue(response.contentType.orEmpty().startsWith("application/problem+json"))
+        val payload = mapper.readTree(response.contentAsString)
+        assertEquals(status, payload["status"].asInt())
+        assertEquals(code, payload["code"].asText())
+        assertEquals("urn:everstate:problem:" + code.lowercase(Locale.ROOT).replace('_', '-'), payload["type"].asText())
+        assertEquals(HttpStatus.valueOf(status).reasonPhrase, payload["title"].asText())
+        assertTrue(payload["detail"].asText().isNotBlank())
+        assertEquals(payload["detail"], payload["error"])
+        assertEquals("no-store", response.getHeader("Cache-Control"))
+        assertEquals("nosniff", response.getHeader("X-Content-Type-Options"))
+        assertEquals("DENY", response.getHeader("X-Frame-Options"))
+        assertEquals("no-referrer", response.getHeader("Referrer-Policy"))
+        assertNotNull(response.getHeader("Content-Security-Policy"))
     }
     @Test fun oversizedRequestRejected() {
         val request = MockHttpServletRequest("POST", "/v1/journal")
@@ -18,13 +40,27 @@ class HttpHardeningTest {
         request.setContent(ByteArray(2 * 1024 * 1024 + 1))
         val response = MockHttpServletResponse()
         filter().doFilter(request, response, MockFilterChain())
-        assertEquals(413, response.status)
+        problem(response, 413, "PAYLOAD_TOO_LARGE")
     }
     @Test fun securityHeadersPresent() {
         val response = MockHttpServletResponse()
         filter().doFilter(MockHttpServletRequest("GET", "/"), response, MockFilterChain())
         assertEquals("DENY", response.getHeader("X-Frame-Options"))
         assertEquals("no-store", response.getHeader("Cache-Control"))
+    }
+
+    @Test fun uncommittedWriterSelectionStillAllowsSafeProblem() {
+        val response = object : MockHttpServletResponse() {
+            override fun getOutputStream(): jakarta.servlet.ServletOutputStream =
+                throw IllegalStateException("Writer was selected")
+        }
+        filter().doFilter(MockHttpServletRequest("GET", "/v1/journal/installation/one"), response,
+            jakarta.servlet.FilterChain { _, downstream ->
+                downstream.writer
+                throw IllegalStateException("sensitive-writer-error")
+            })
+        problem(response, 500, "INTERNAL_ERROR")
+        assertFalse(response.contentAsString.contains("sensitive-writer-error"))
     }
 
     @Test fun actualBodyLimitCannotBeBypassedByDeclaredLength() {
@@ -34,7 +70,7 @@ class HttpHardeningTest {
         request.setContent(ByteArray(2 * 1024 * 1024 + 1))
         val response = MockHttpServletResponse()
         filter().doFilter(request, response, MockFilterChain())
-        assertEquals(413, response.status)
+        problem(response, 413, "PAYLOAD_TOO_LARGE")
     }
     @Test fun mismatchedLengthRejected() {
         val request = object : MockHttpServletRequest("POST", "/v1/journal") {
@@ -43,7 +79,7 @@ class HttpHardeningTest {
         request.setContent(byteArrayOf(1, 2))
         val response = MockHttpServletResponse()
         filter().doFilter(request, response, MockFilterChain())
-        assertEquals(400, response.status)
+        problem(response, 400, "INVALID_REQUEST")
     }
     @Test fun compressedBodyRejected() {
         val request = MockHttpServletRequest("POST", "/v1/journal")
@@ -51,7 +87,7 @@ class HttpHardeningTest {
         request.addHeader("Content-Encoding", "gzip")
         val response = MockHttpServletResponse()
         filter().doFilter(request, response, MockFilterChain())
-        assertEquals(415, response.status)
+        problem(response, 415, "UNSUPPORTED_CONTENT_ENCODING")
     }
 
     @Test fun unauthenticatedBodyIsNeverRead() {
@@ -60,8 +96,69 @@ class HttpHardeningTest {
                 throw AssertionError("Unauthenticated request body must not be read")
         }
         val response = MockHttpServletResponse()
-        HttpHardening(authentication).doFilter(request, response, MockFilterChain())
+        HttpHardening(authentication, ApiProblems(mapper)).doFilter(request, response, MockFilterChain())
+        problem(response, 401, "UNAUTHORIZED")
+    }
+
+    @Test fun unknownLengthRejectsBeforeReadingBody() {
+        val request = object : MockHttpServletRequest("POST", "/v1/journal") {
+            override fun getContentLengthLong(): Long = -1
+            override fun getInputStream(): jakarta.servlet.ServletInputStream =
+                throw AssertionError("Unbounded request body must not be read")
+        }
+        val response = MockHttpServletResponse()
+        filter().doFilter(request, response, MockFilterChain())
+        problem(response, 411, "LENGTH_REQUIRED")
+    }
+
+    @Test fun authenticationDatabaseFailureUsesSafeUnavailableProblem() {
+        org.mockito.Mockito.`when`(authentication.authenticate(null))
+            .thenThrow(org.springframework.jdbc.CannotGetJdbcConnectionException("password=secret-db-host"))
+        val response = MockHttpServletResponse()
+        HttpHardening(authentication, ApiProblems(mapper)).doFilter(
+            MockHttpServletRequest("GET", "/v1/journal/installation/one"), response, MockFilterChain())
+        problem(response, 503, "DATABASE_UNAVAILABLE")
+        assertFalse(response.contentAsString.contains("password"))
+        assertFalse(response.contentAsString.contains("secret-db-host"))
+    }
+
+    @Test fun authenticationUnexpectedDatabaseFailureUsesSafeInternalProblem() {
+        org.mockito.Mockito.`when`(authentication.authenticate(null))
+            .thenThrow(org.springframework.dao.DataIntegrityViolationException("SELECT secret-db-table"))
+        val response = MockHttpServletResponse()
+        HttpHardening(authentication, ApiProblems(mapper)).doFilter(
+            MockHttpServletRequest("GET", "/v1/journal/installation/one"), response, MockFilterChain())
+        problem(response, 500, "INTERNAL_ERROR")
+        assertFalse(response.contentAsString.contains("SELECT"))
+        assertFalse(response.contentAsString.contains("secret-db-table"))
+    }
+
+    @Test fun unauthorizedHeadHasNoBody() {
+        val response = MockHttpServletResponse()
+        HttpHardening(authentication, ApiProblems(mapper)).doFilter(
+            MockHttpServletRequest("HEAD", "/v1/journal/installation/one"), response, MockFilterChain())
         assertEquals(401, response.status)
+        assertTrue(response.contentType.orEmpty().startsWith("application/problem+json"))
+        assertEquals("Bearer", response.getHeader("WWW-Authenticate"))
+        assertEquals("no-store", response.getHeader("Cache-Control"))
+        assertEquals(0, response.contentAsByteArray.size)
+    }
+
+    @Test fun committedResponseIsNotReplacedAfterDownstreamFailure() {
+        val response = MockHttpServletResponse()
+        filter().doFilter(MockHttpServletRequest("GET", "/v1/journal/installation/one"), response,
+            jakarta.servlet.FilterChain { _, downstream ->
+                val http = downstream as jakarta.servlet.http.HttpServletResponse
+                http.status = 202
+                http.contentType = "text/plain"
+                http.writer.write("already-committed")
+                http.flushBuffer()
+                throw IllegalStateException("sensitive-error")
+            })
+        assertTrue(response.isCommitted)
+        assertEquals(202, response.status)
+        assertTrue(response.contentType.orEmpty().startsWith("text/plain"))
+        assertEquals("already-committed", response.contentAsString)
     }
 
     @Test fun saturatedIngressRejectsBeforeAuthenticationAndReleasesPermits() {
@@ -84,16 +181,17 @@ class HttpHardeningTest {
             filter.doFilter(request(), rejected, jakarta.servlet.FilterChain { _, _ ->
                 fail<Unit>("Saturated request reached downstream")
             })
-            assertEquals(503, rejected.status)
+            problem(rejected, 503, "SERVICE_BUSY")
             assertEquals("1", rejected.getHeader("Retry-After"))
             org.mockito.Mockito.verify(authentication, org.mockito.Mockito.times(16)).authenticate(null)
             release.countDown()
             tasks.forEach { it.get(5, java.util.concurrent.TimeUnit.SECONDS) }
-            assertThrows(IllegalStateException::class.java) {
-                filter.doFilter(request(), MockHttpServletResponse(), jakarta.servlet.FilterChain { _, _ ->
-                    throw IllegalStateException("injected")
-                })
-            }
+            val failed = MockHttpServletResponse()
+            filter.doFilter(request(), failed, jakarta.servlet.FilterChain { _, _ ->
+                throw IllegalStateException("injected-sensitive-error")
+            })
+            problem(failed, 500, "INTERNAL_ERROR")
+            assertFalse(failed.contentAsString.contains("injected-sensitive-error"))
             val accepted = MockHttpServletResponse()
             filter.doFilter(request(), accepted, MockFilterChain())
             assertEquals(200, accepted.status)

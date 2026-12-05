@@ -1,11 +1,14 @@
 package everstate
 
+import com.fasterxml.jackson.databind.ObjectMapper
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.test.web.server.LocalServerPort
 import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.context.annotation.Import
+import org.springframework.http.HttpStatus
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
 import org.testcontainers.containers.PostgreSQLContainer
@@ -20,10 +23,12 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 import java.time.Duration
 import java.util.HexFormat
+import java.util.Locale
 import java.util.UUID
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Testcontainers
+@Import(ApiErrorFixtures::class)
 class HttpNetworkTest {
     companion object {
         @Container @JvmStatic
@@ -37,6 +42,7 @@ class HttpNetworkTest {
     }
     @LocalServerPort private var port: Int = 0
     @Autowired lateinit var jdbc: JdbcTemplate
+    @Autowired lateinit var mapper: ObjectMapper
     private val client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
         .connectTimeout(Duration.ofSeconds(5)).build()
     private val body = """{"resourceType":"installation","resourceId":"one","expectedVersion":0,
@@ -50,30 +56,63 @@ class HttpNetworkTest {
         return token
     }
     private fun post(path: String, token: String?, publisher: HttpRequest.BodyPublisher,
-                     encoding: String? = null): Int {
+                     encoding: String? = null): HttpResponse<String> {
         val request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:$port$path"))
             .timeout(Duration.ofSeconds(15)).header("Content-Type", "application/json")
             .POST(publisher)
         if (token != null) request.header("Authorization", "Bearer $token")
         if (encoding != null) request.header("Content-Encoding", encoding)
-        return client.send(request.build(), HttpResponse.BodyHandlers.discarding()).statusCode()
+        return client.send(request.build(), HttpResponse.BodyHandlers.ofString())
+    }
+    private fun problem(response: HttpResponse<String>, status: Int, code: String) {
+        assertEquals(status, response.statusCode())
+        assertTrue(response.headers().firstValue("Content-Type").orElse("").startsWith("application/problem+json"))
+        val payload = mapper.readTree(response.body())
+        assertEquals(status, payload["status"].asInt())
+        assertEquals(code, payload["code"].asText())
+        assertEquals("urn:everstate:problem:" + code.lowercase(Locale.ROOT).replace('_', '-'), payload["type"].asText())
+        assertEquals(HttpStatus.valueOf(status).reasonPhrase, payload["title"].asText())
+        assertTrue(payload["detail"].asText().isNotBlank())
+        assertEquals(payload["detail"], payload["error"])
+        assertEquals("no-store", response.headers().firstValue("Cache-Control").orElse(""))
+        assertEquals("DENY", response.headers().firstValue("X-Frame-Options").orElse(""))
+        assertEquals("nosniff", response.headers().firstValue("X-Content-Type-Options").orElse(""))
+        assertEquals("no-referrer", response.headers().firstValue("Referrer-Policy").orElse(""))
+        assertTrue(response.headers().firstValue("Content-Security-Policy").isPresent)
+        assertFalse(payload.has("exception"))
+        assertFalse(payload.has("trace"))
     }
     @Test fun authenticationPrecedesParsingAndEncodedPathWorks() {
         val token = key()
         for (path in listOf("/v1/journal", "/v1/%6aournal")) {
-            assertEquals(401, post(path, null, HttpRequest.BodyPublishers.ofString("{")))
-            assertEquals(400, post(path, token, HttpRequest.BodyPublishers.ofString("{")))
-            assertEquals(200, post(path, token, HttpRequest.BodyPublishers.ofString(body)))
+            problem(post(path, null, HttpRequest.BodyPublishers.ofString("{")), 401, "UNAUTHORIZED")
+            problem(post(path, token, HttpRequest.BodyPublishers.ofString("{")), 400, "INVALID_REQUEST")
+            assertEquals(200, post(path, token, HttpRequest.BodyPublishers.ofString(body)).statusCode())
         }
     }
     @Test fun networkIngressRejectsOversizeChunkedAndEncodedBodies() {
         val token = key()
         val path = "/v1/journal"
-        assertEquals(413, post(path, token, HttpRequest.BodyPublishers.ofByteArray(ByteArray(2 * 1024 * 1024 + 1))))
-        assertEquals(411, post(path, token, HttpRequest.BodyPublishers.ofInputStream {
+        problem(post(path, token, HttpRequest.BodyPublishers.ofByteArray(ByteArray(2 * 1024 * 1024 + 1))),
+            413, "PAYLOAD_TOO_LARGE")
+        problem(post(path, token, HttpRequest.BodyPublishers.ofInputStream {
             ByteArrayInputStream(body.toByteArray())
-        }))
-        assertEquals(415, post(path, token, HttpRequest.BodyPublishers.ofString(body), "gzip"))
-        assertEquals(200, post(path, token, HttpRequest.BodyPublishers.ofString(body)))
+        }), 411, "LENGTH_REQUIRED")
+        problem(post(path, token, HttpRequest.BodyPublishers.ofString(body), "gzip"),
+            415, "UNSUPPORTED_CONTENT_ENCODING")
+        assertEquals(200, post(path, token, HttpRequest.BodyPublishers.ofString(body)).statusCode())
+    }
+
+    @Test fun networkFrameworkAndUnexpectedErrorsRemainSafeProblems() {
+        for ((path, status, code) in listOf(Triple("/v1/missing-sensitive-path", 404, "NOT_FOUND"),
+            Triple("/v1/test-errors/unexpected", 500, "INTERNAL_ERROR"),
+            Triple("/v1/test-errors/connection", 503, "DATABASE_UNAVAILABLE"))) {
+            val request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:$port$path"))
+                .timeout(Duration.ofSeconds(15)).GET().build()
+            val response = client.send(request, HttpResponse.BodyHandlers.ofString())
+            problem(response, status, code)
+            assertFalse(response.body().contains("sensitive-db-host"))
+            assertFalse(response.body().contains("do-not-disclose"))
+        }
     }
 }

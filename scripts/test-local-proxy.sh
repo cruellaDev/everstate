@@ -22,9 +22,14 @@ done
 echo "Backend port isolation passed"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
+code=$(curl --cacert "$TLS_CERT_DIR/cert.pem" --max-time 15 -sS -D "$tmp/app-headers" -o "$tmp/app-body" -w '%{http_code}' "$base/v1/journal/installation/one") || fail app-problem-transport
+[[ "$code" == 401 ]] || fail "application rejection returned $code"
+grep -qi '^Content-Type: application/problem+json' "$tmp/app-headers" || fail app-problem-content-type
+python3 -c 'import json,sys; problem=json.load(open(sys.argv[1])); assert problem["code"]=="UNAUTHORIZED" and problem["status"]==401' "$tmp/app-body" || fail app-problem-body
 head -c 2097153 /dev/zero > "$tmp/oversize"
-code=$(request -X POST -H 'Content-Type: application/json' --data-binary @"$tmp/oversize" "$base/v1/journal") || fail oversized-request-transport
+code=$(curl --cacert "$TLS_CERT_DIR/cert.pem" --max-time 15 -sS -D "$tmp/proxy-headers" -o "$tmp/proxy-body" -w '%{http_code}' -X POST -H 'Content-Type: application/json' --data-binary @"$tmp/oversize" "$base/v1/journal") || fail oversized-request-transport
 [[ "$code" == 413 ]] || fail "oversized request returned $code"
+grep -qi '^Content-Type: text/html' "$tmp/proxy-headers" || fail proxy-error-content-type
 echo "Body limit passed"
 pids=()
 for i in $(seq 1 60); do

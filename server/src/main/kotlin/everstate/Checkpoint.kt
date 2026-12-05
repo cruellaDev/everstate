@@ -16,6 +16,8 @@ class Checkpoints(private val jdbc: JdbcTemplate, private val integrity: Integri
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ, timeout = 30)
     fun export(project: UUID, type: String, id: String): Checkpoint {
         val result = integrity.verify(project, type, id)
+        if (result.status == "LIMIT_EXCEEDED")
+            throw JournalConflict("Checkpoint exceeds verification budget", ApiError.VERIFICATION_LIMIT_EXCEEDED)
         if (result.status != "VALID") throw JournalConflict("Checkpoint requires verified journal")
         val version = requireNotNull(result.headVersion)
         return Checkpoint(1, project, type, id, version, digest(project, type, id, version))
@@ -23,7 +25,7 @@ class Checkpoints(private val jdbc: JdbcTemplate, private val integrity: Integri
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ, timeout = 30)
     fun compare(project: UUID, type: String, id: String, checkpoint: Checkpoint): CheckpointComparison {
-        require(checkpoint.schemaVersion == 1 && checkpoint.projectId == project &&
+        requireInput(checkpoint.schemaVersion == 1 && checkpoint.projectId == project &&
             checkpoint.resourceType == type && checkpoint.resourceId == id &&
             checkpoint.version > 0 && checkpoint.digest.matches(Regex("[0-9a-f]{64}")))
         val result = integrity.verify(project, type, id)

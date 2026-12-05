@@ -30,7 +30,7 @@ class JournalApi(private val journal: Journal, private val jdbc: JdbcTemplate,
                 @RequestParam(defaultValue = "0") afterVersion: Long,
                 @RequestParam(defaultValue = "100") limit: Int): List<HistoryEntry> {
         val project = project(authenticatedProject)
-        require(type.length in 1..256 && id.length in 1..256 && afterVersion >= 0 && limit in 1..100)
+        requireInput(type.length in 1..256 && id.length in 1..256 && afterVersion >= 0 && limit in 1..100)
         return jdbc.query("""SELECT id, version, operation, payload::text, recorded_at
             FROM journal_entries WHERE project_id = ? AND resource_type = ? AND resource_id = ?
             AND version > ? ORDER BY version LIMIT ?""",
@@ -71,13 +71,6 @@ class JournalApi(private val journal: Journal, private val jdbc: JdbcTemplate,
             .body(RecoveryReport.create(request.resourceType, result))
     }
 
-    @ExceptionHandler(JournalConflict::class)
-    @ResponseStatus(HttpStatus.CONFLICT)
-    fun conflict(e: JournalConflict) = mapOf("error" to (e.message ?: "Conflict"))
-
-    @ExceptionHandler(IllegalArgumentException::class)
-    @ResponseStatus(HttpStatus.BAD_REQUEST)
-    fun invalid() = mapOf("error" to "Invalid request")
 }
 
 data class HistoryEntry(val id: UUID, val version: Long, val operation: String,

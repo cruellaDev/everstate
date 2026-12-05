@@ -18,7 +18,11 @@ form.addEventListener("submit", async event => {
       headers: {"Authorization": "Bearer " + byId("token").value, "Content-Type": "application/json"},
       body: JSON.stringify({resourceType: byId("type").value, resources})
     });
-    if (!response.ok) throw new Error("Request failed: HTTP " + response.status);
+    if (!response.ok) {
+      const problem = await response.json().catch(() => null);
+      const code = typeof problem?.code === "string" && /^[A-Z_]+$/.test(problem.code) ? " · " + problem.code : "";
+      throw new Error("Request failed: HTTP " + response.status + code);
+    }
     report = await response.json();
     byId("rows").replaceChildren();
     for (const item of report.items) {

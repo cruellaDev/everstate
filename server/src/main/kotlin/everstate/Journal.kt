@@ -14,7 +14,7 @@ import com.fasterxml.jackson.databind.DeserializationFeature
 data class AppendRequest(val resourceType: String, val resourceId: String,
     val expectedVersion: Long, val idempotencyKey: String, val operation: String, val payload: JsonNode)
 data class Entry(val id: UUID, val version: Long)
-class JournalConflict(message: String) : RuntimeException(message)
+class JournalConflict(message: String, val code: ApiError = ApiError.JOURNAL_UNVERIFIED) : RuntimeException(message)
 class UnknownProject : RuntimeException("Unknown project")
 
 @Service
@@ -23,10 +23,10 @@ class Journal(private val jdbc: JdbcTemplate) {
 
     @Transactional
     fun append(project: UUID, request: AppendRequest): Entry {
-        require(request.expectedVersion in 0 until Long.MAX_VALUE)
-        require(listOf(request.resourceType, request.resourceId, request.idempotencyKey,
+        requireInput(request.expectedVersion in 0 until Long.MAX_VALUE)
+        requireInput(listOf(request.resourceType, request.resourceId, request.idempotencyKey,
             request.operation).all { it.isNotBlank() && it.length <= 256 })
-        require(request.payload.isObject)
+        requireInput(request.payload.isObject)
         JournalInput.validate(request)
         // Serialize appends per project, including concurrent idempotency-key reuse.
         jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(CAST(? AS text), 0))", { rs -> rs.next() }, project.toString())
@@ -42,7 +42,7 @@ class Journal(private val jdbc: JdbcTemplate) {
                     rs.getString("resource_id") != request.resourceId ||
                     rs.getString("operation") != request.operation ||
                     version - 1 != request.expectedVersion || !rs.getBoolean("same_payload"))
-                    throw JournalConflict("Idempotency key reused with different request")
+                    throw JournalConflict("Idempotency key reused with different request", ApiError.IDEMPOTENCY_CONFLICT)
                 Entry(rs.getObject("id", UUID::class.java), version)
             }, request.payload.toString(), project, request.idempotencyKey
         ).singleOrNull()
@@ -52,7 +52,7 @@ class Journal(private val jdbc: JdbcTemplate) {
         val current = jdbc.queryForObject("""SELECT version FROM resource_heads
             WHERE project_id = ? AND resource_type = ? AND resource_id = ? FOR UPDATE""",
             Long::class.java, project, request.resourceType, request.resourceId)!!
-        if (current != request.expectedVersion) throw JournalConflict("Version mismatch")
+        if (current != request.expectedVersion) throw JournalConflict("Version mismatch", ApiError.VERSION_CONFLICT)
         val entry = Entry(UUID.randomUUID(), current + 1)
         val previous = if (current == 0L) ByteArray(32) else {
             jdbc.query("""SELECT digest FROM journal_entries

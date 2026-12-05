@@ -9,5 +9,5 @@ Provision projects and keys out of band for now. No public provisioning endpoint
 Use TLS outside loopback. No production exposure until request-body limits, rate limits,
 secret handling, key lifecycle and runtime DB privileges are hardened.
 Payload limit is checked after parsing; this is not a transport-level limit.
-HTTP 409 means version or idempotency conflict; 401 means missing/invalid/revoked key.
+HTTP errors use application/problem+json with stable machine-readable codes; see api-errors.md for statuses, conflict distinctions, retry safety and proxy/container boundaries. HTTP 409 includes version/idempotency conflicts and journal integrity/verification gates; 401 remains indistinguishable for missing/invalid/revoked keys.
 An append records a claim, not proof of external execution.

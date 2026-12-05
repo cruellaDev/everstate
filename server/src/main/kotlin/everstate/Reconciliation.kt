@@ -30,7 +30,7 @@ data class SnapshotContext(val completeness: SnapshotCompleteness = SnapshotComp
                            @param:JsonDeserialize(using = WatermarkDeserializer::class)
                            val watermark: String? = null) {
     fun validate() {
-        require(if (consistency == SnapshotConsistency.WATERMARK)
+        requireInput(if (consistency == SnapshotConsistency.WATERMARK)
             watermark != null && watermark.isNotBlank() && watermark.length <= 256
             else watermark == null) { "Watermark must accompany WATERMARK consistency only" }
         watermark?.let(JournalInput::text)
@@ -55,26 +55,29 @@ class Reconciliation(private val jdbc: JdbcTemplate, private val mapper: ObjectM
     fun compare(project: UUID, type: String, snapshot: List<SnapshotResource>,
                 context: SnapshotContext = SnapshotContext()): ReconciliationReport {
         context.validate()
-        require(type.isNotBlank() && type.length <= 256 && snapshot.size <= 1000)
+        requireInput(type.isNotBlank() && type.length <= 256 && snapshot.size <= 1000)
         JournalInput.text(type)
-        require(snapshot.all { it.resourceId.isNotBlank() && it.resourceId.length <= 256 &&
+        requireInput(snapshot.all { it.resourceId.isNotBlank() && it.resourceId.length <= 256 &&
             it.version >= 0 && it.payload.isObject })
         snapshot.forEach {
             JournalInput.validate(AppendRequest(type, it.resourceId, 0, "snapshot", "SNAPSHOT", it.payload))
         }
         val observed = snapshot.associateBy { it.resourceId }
-        require(observed.size == snapshot.size) { "Duplicate snapshot resource" }
+        requireInput(observed.size == snapshot.size) { "Duplicate snapshot resource" }
         val heads = jdbc.query("""SELECT resource_id, version FROM resource_heads
             WHERE project_id = ? AND resource_type = ? ORDER BY resource_id LIMIT 1001""",
             { rs, _ -> rs.getString("resource_id") to rs.getLong("version") }, project, type)
-        require(heads.size <= 1000) { "Journal exceeds prototype comparison limit" }
+        requireInput(heads.size <= 1000) { "Journal exceeds prototype comparison limit" }
         // Bound total verification work, not only each resource.
         var budget = 10000L
         for ((id, version) in heads) {
-            if (version <= 0 || version > budget)
-                throw JournalConflict("Recovery blocked: journal verification budget or head invalid")
+            if (version <= 0) throw JournalConflict("Recovery blocked: journal head invalid")
+            if (version > budget)
+                throw JournalConflict("Recovery blocked: journal verification budget", ApiError.VERIFICATION_LIMIT_EXCEEDED)
             budget -= version
             val result = integrity.verify(project, type, id)
+            if (result.status == "LIMIT_EXCEEDED")
+                throw JournalConflict("Recovery blocked: journal verification budget", ApiError.VERIFICATION_LIMIT_EXCEEDED)
             if (result.status != "VALID")
                 throw JournalConflict("Recovery blocked: journal integrity not verified")
         }
@@ -86,7 +89,7 @@ class Reconciliation(private val jdbc: JdbcTemplate, private val mapper: ObjectM
             ORDER BY e.resource_id LIMIT 1001""",
             { rs, _ -> JournalState(rs.getString("resource_id"), rs.getLong("version"),
                 rs.getString("operation"), mapper.readTree(rs.getString("payload"))) }, project, type)
-        require(states.size <= 1000) { "Journal exceeds prototype comparison limit" }
+        requireInput(states.size <= 1000) { "Journal exceeds prototype comparison limit" }
         if (states.size != heads.size)
             throw JournalConflict("Recovery blocked: missing journal evidence")
         val recorded = states.associateBy { it.resourceId }

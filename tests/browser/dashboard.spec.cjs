@@ -1,4 +1,12 @@
 const {test,expect}=require('@playwright/test');
+test('authentication problem keeps report download disabled',async({page})=>{
+  await page.goto('http://127.0.0.1:8080');
+  await page.locator('#token').fill('0'.repeat(64));
+  await page.getByRole('button',{name:'Compare state'}).click();
+  await expect(page.locator('#status')).toContainText('HTTP 401 · UNAUTHORIZED');
+  await expect(page.getByRole('button',{name:'Download report'})).toBeDisabled();
+  await expect(page.locator('#result')).toBeHidden();
+});
 test('preview and download actual recovery report',async({page})=>{
   await page.goto('http://127.0.0.1:8080');
   await page.locator('#token').fill(process.env.TOKEN);
