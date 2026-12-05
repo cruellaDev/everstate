@@ -19,3 +19,5 @@ Stop with docker compose -f compose.yaml -f compose.app.yaml down.
 Do not add -v unless you intend to delete the journal.
 This configuration binds host ports to loopback; not production-ready.
 The one-shot migrate service receives owner credentials and exits before server startup. The server receives only everstate_runtime credentials and disables Flyway. Docker administrators remain trusted; this is local deployment, not a production secret-management solution. For existing volumes where V4 already ran before role creation, apply scripts/runtime-grants.sql as owner. Preserve passwords for existing volumes. Migration isolation and deployed privilege checks are pending CI.
+
+Runtime initialization rejects existing roles with elevated attributes, membership or owned objects rather than silently changing privileges. Run as trusted local administrator. Session logging settings reduce ordinary statement logging during password rotation, but audit extensions, error logs, Docker administrators and process environments remain trusted; this is not production secret management. Existing-volume grant reconciliation remains a separate step.
