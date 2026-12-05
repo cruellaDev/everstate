@@ -100,4 +100,20 @@ class IntegrityTest {
     @Test fun otherProjectCannotSeeChain() {
         assertEquals("NOT_FOUND", integrity.verify(UUID.randomUUID(), "installation", "one").status)
     }
+
+    @Test fun emptyHeadIsNotValid() {
+        jdbc.update("INSERT INTO resource_heads(project_id,resource_type,resource_id,version) VALUES (?,'installation','empty',0)", project)
+        assertEquals(IntegrityResult("INVALID", 0, 0, reason = "EMPTY_HEAD"), integrity.verify(project, "installation", "empty"))
+    }
+    @Test fun oversizedHeadFailsBeforeScanning() {
+        jdbc.update("UPDATE resource_heads SET version=10001 WHERE project_id=?", project)
+        assertEquals(IntegrityResult("LIMIT_EXCEEDED", 0, 10001), verify())
+        assertThrows(JournalConflict::class.java) { reconciliation.compare(project, "installation", emptyList()) }
+    }
+    @Test fun deeplyNestedStoredPayloadIsInvalid() {
+        val payload = "[".repeat(102) + "0" + "]".repeat(102)
+        corrupt("UPDATE journal_entries SET payload='$payload'::jsonb WHERE project_id=? AND version=2")
+        assertEquals(IntegrityResult("INVALID", 1, 3, 2, "MALFORMED_RECORD"), verify())
+        assertThrows(JournalConflict::class.java) { reconciliation.compare(project, "installation", emptyList()) }
+    }
 }
