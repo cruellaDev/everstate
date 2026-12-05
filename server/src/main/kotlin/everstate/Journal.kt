@@ -27,6 +27,7 @@ class Journal(private val jdbc: JdbcTemplate) {
         require(listOf(request.resourceType, request.resourceId, request.idempotencyKey,
             request.operation).all { it.isNotBlank() && it.length <= 256 })
         require(request.payload.isObject)
+        JournalInput.validate(request)
         // Serialize appends per project, including concurrent idempotency-key reuse.
         jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(CAST(? AS text), 0))", { rs -> rs.next() }, project.toString())
         if (jdbc.queryForList("SELECT id FROM projects WHERE id = ?",
