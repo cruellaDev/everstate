@@ -18,6 +18,17 @@ REVOKE ALL ON flyway_schema_history FROM PUBLIC, everstate_runtime;
 
 REVOKE ALL ON projects, api_keys, resource_heads, journal_entries FROM PUBLIC;
 REVOKE ALL ON projects, api_keys, resource_heads, journal_entries FROM everstate_runtime;
+-- Table-level REVOKE does not remove independently granted column privileges.
+DO $
+DECLARE t record;
+BEGIN
+ FOR t IN SELECT table_name, string_agg(quote_ident(column_name), ', ') AS cols
+          FROM information_schema.columns
+          WHERE table_schema='public' AND table_name IN ('projects','api_keys','resource_heads','journal_entries','flyway_schema_history')
+          GROUP BY table_name LOOP
+  EXECUTE format('REVOKE ALL (%s) ON TABLE public.%I FROM PUBLIC, everstate_runtime', t.cols, t.table_name);
+ END LOOP;
+END $;
 GRANT USAGE ON SCHEMA public TO everstate_runtime;
 GRANT SELECT ON projects TO everstate_runtime;
 GRANT SELECT ON api_keys TO everstate_runtime;
