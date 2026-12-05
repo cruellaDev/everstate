@@ -10,7 +10,7 @@ P0 blocks alpha; P1 resolve before affected feature or alpha; P2 evidence-driven
 | TD-05 | P1 | Verified at PR47 (alpha policy) | Fixed digest vector, bounded numeric/Unicode/duplicate input, explicit legacy upgrade |
 | TD-06 | P1 | Verified at PR20 | Same-key/version race tests; rerun cumulative CI |
 | TD-07 | P1 | Open | Cumulative review, independent review, owner approval |
-| TD-08 | P1 | Implemented; 79 local tests passed | RFC9457/Spring ProblemDetail, stable codes, safe details, shared filter/MVC/fallback responses, explicit retry and container/proxy scope; verify latest stacked PR CI/Codex review before closure |
+| TD-08 | P1 | Verified alpha scope at PR51 | 6e4580f: all three CI and Codex Code Review passed; 79 local tests passed. Stable Problem Details/codes and safe filter/MVC/fallback errors; retry and proxy/container limits documented. Repeat cumulative checks on integration candidate |
 | TD-09 | P1 | Open | Lockfiles, dependency audit, image provenance |
 | TD-10 | P0 | Partial | Body/parser/auth/network/concurrency verified PR34–37; local key lifecycle verified PR38; local retention/restore policy PR42; PR43 local TLS/rate/timeout proxy CI passed; production exposure remains blocked |
 | TD-11 | P1 | Verified alpha scope at PR50 | 69dfdb2: all three CI and Codex Code Review passed; 64 local tests passed. Shared empty-snapshot resourceType and strict watermark text validation, caller completeness/coordination contract. No server completeness or historical alignment guarantee |
