@@ -10,3 +10,5 @@
 - PR44 adds runtime role preflight and negative CI checks; upgrade grants and full secret handling remain open.
 
 - PR45 reconciles stale table, column, schema and migration history grants in the dedicated local database; CI pending.
+
+- PR45 f3e1a93 all three CI passed (47533416007, 47533415968, 47533415965); updated code review requested. PR46 pins independent digest vector and validates input before SQL; CI pending.
