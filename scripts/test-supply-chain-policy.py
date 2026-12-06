@@ -22,6 +22,8 @@ class SupplyChainPolicyTest(unittest.TestCase):
             {'Name': 'org.apache.tomcat.embed:tomcat-embed-core', 'Version': '10.1.62'},
         ]
         self.documents = {
+            'image-inspect.json': [],
+            'runtime-image.tar': {'fixture': 'checksum-only test archive'},
             'scanner.json': {'VulnerabilityDB': {'UpdatedAt': '2026-12-06T00:00:00Z'}},
             'external-images.json': [self.external],
             'server.cdx.json': {
@@ -53,8 +55,31 @@ class SupplyChainPolicyTest(unittest.TestCase):
     def image_report(self):
         return {
             'Metadata': {'OS': {'Family': 'alpine', 'Name': '3.23'}},
-            'Results': [{'Target': 'alpine', 'Class': 'os-pkgs', 'Packages': [{'Name': 'musl', 'Version': '1.2.5'}]}],
+            'Results': [
+                {'Target': 'alpine', 'Class': 'os-pkgs', 'Packages': [{'Name': 'musl', 'Version': '1.2.5'}]},
+                {'Target': 'server.jar', 'Packages': self.packages},
+            ],
         }
+
+    def test_each_required_source_target_needs_packages(self):
+        self.documents['source.json']['Results'][2]['Packages'] = []
+        self.write_evidence()
+        self.assert_rejected('Empty source lockfile inventory')
+
+    def test_all_packaged_libraries_require_vulnerability_scan_coverage(self):
+        library = {'Name': 'org.springframework:spring-webmvc', 'Version': '6.2.19'}
+        self.manifest['artifactLibraries'].append('spring-webmvc-6.2.19.jar')
+        self.documents['server.cdx.json']['components'].append({'name': library['Name'], 'version': library['Version']})
+        self.write_evidence()
+        self.assert_rejected('Packaged JARs absent from vulnerability scan')
+
+    def test_mandatory_non_scan_evidence_needs_checksums(self):
+        for name in ('server.cdx.json', 'scanner.json', 'external-images.json', 'image-inspect.json', 'runtime-image.tar'):
+            with self.subTest(name=name):
+                self.write_evidence()
+                del self.manifest['sha256'][name]
+                self.write_manifest()
+                self.assert_rejected('Mandatory evidence absent from checksums')
 
     def write_evidence(self):
         for name, document in self.documents.items():

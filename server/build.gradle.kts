@@ -1,4 +1,7 @@
 buildscript {
+    dependencyLocking {
+        lockMode.set(LockMode.STRICT)
+    }
     configurations.classpath {
         resolutionStrategy.activateDependencyLocking()
         resolutionStrategy.force("com.fasterxml.jackson.core:jackson-core:2.21.7",

@@ -16,6 +16,10 @@ def check(reports, exceptions_path):
     errors = []
     if manifest.get('schemaVersion') != 1:
         errors.append('Unsupported evidence manifest')
+    mandatory = {'server.cdx.json', 'runtime-image.tar', 'image-inspect.json', 'scanner.json', 'external-images.json'}
+    missing_checksums = mandatory - manifest['sha256'].keys()
+    if missing_checksums:
+        errors.append('Mandatory evidence absent from checksums: ' + ', '.join(sorted(missing_checksums)))
     for name, expected in manifest['sha256'].items():
         checksum = hashlib.sha256()
         with (reports / name).open('rb') as stream:
@@ -80,6 +84,14 @@ def check(reports, exceptions_path):
             for target in ('gradle.lockfile', 'buildscript-gradle.lockfile', 'package-lock.json'):
                 if target not in targets:
                     errors.append('Missing source lockfile result: ' + target)
+                matching = [result for result in results if pathlib.PurePosixPath(result.get('Target', '')).name == target]
+                if len(matching) != 1 or not matching[0].get('Packages'):
+                    errors.append('Empty source lockfile inventory or duplicate target: ' + target)
+        if scan['scope'] in ('artifact', 'runtime'):
+            scanned_jars = {package.get('Name', '').split(':')[-1] + '-' + package.get('Version', '') + '.jar' for package in packages}
+            unscanned = sorted(set(inventory) - scanned_jars)
+            if unscanned:
+                errors.append('Packaged JARs absent from vulnerability scan (' + scan['scope'] + '): ' + ', '.join(unscanned))
         if scan['scope'] == 'artifact':
             names = {package.get('Name', '').split(':')[-1] for package in packages}
             for required in ('spring-boot', 'postgresql', 'tomcat-embed-core'):
