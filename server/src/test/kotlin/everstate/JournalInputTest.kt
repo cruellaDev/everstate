@@ -1,12 +1,12 @@
 package everstate
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.DeserializationFeature
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.DeserializationFeature
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 
 class JournalInputTest {
-    private val mapper = ObjectMapper().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+    private val mapper = tools.jackson.databind.json.JsonMapper.builder().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).build()
     private fun request(json: String) = AppendRequest("installation", "one", 0, "key", "REGISTERED", mapper.readTree(json))
 
     @Test fun rejectsInvalidText() {

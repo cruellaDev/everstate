@@ -1,6 +1,6 @@
 package everstate
 
-import com.fasterxml.jackson.databind.JsonNode
+import tools.jackson.databind.JsonNode
 
 /** Validate PostgreSQL-compatible input before SQL or digest computation. */
 object JournalInput {
@@ -25,7 +25,7 @@ object JournalInput {
                 val integerDigits = number.precision().toLong() - scale
                 requireInput(scale <= 16383 && integerDigits <= 131072) { "Number outside PostgreSQL numeric range" }
             }
-            node.isObject -> node.fields().forEachRemaining { text(it.key); payload(it.value, depth + 1) }
+            node.isObject -> node.properties().forEach { text(it.key); payload(it.value, depth + 1) }
             node.isArray -> node.forEach { payload(it, depth + 1) }
             node.isNull || node.isBoolean -> Unit
             else -> throw InvalidRequest("Unsupported JSON node")

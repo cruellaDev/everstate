@@ -3,7 +3,7 @@
 Customer application -> Recovery API -> independent PostgreSQL journal.
 Customer state snapshot + journal projection -> reconciliation engine -> reviewable recovery plan.
 
-The current Alpha uses Kotlin/Spring Boot, PostgreSQL, Flyway, REST and Docker Compose in a modular monolith. No blockchain, Kafka, Redis or Kubernetes is required for MVP. Dependency versions and changes remain subject to the existing verification/release process; this product-direction clarification changes no implementation or dependency.
+The current Alpha uses Kotlin/Spring Boot4.2.0/Framework7.1.0, Java21, PostgreSQL17, Flyway, REST and Docker Compose in a modular monolith. The server uses Jackson3; the independent JVM SDK has its own locked Jackson2 dependencies and does not require Spring. No blockchain, Kafka, Redis or Kubernetes is required for MVP. The authorized Boot4 migration preserves schema, canonical/digest version, API and recovery boundaries; see the [migration report](../reviews/2026-12-07-spring-boot-migration.md). Dependency changes remain subject to existing verification/release gates.
 
 ## Product framing
 

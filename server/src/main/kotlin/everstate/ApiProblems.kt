@@ -1,10 +1,10 @@
 package everstate
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import jakarta.servlet.RequestDispatcher
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
-import org.springframework.boot.web.servlet.error.ErrorController
+import org.springframework.boot.webmvc.error.ErrorController
 import org.slf4j.LoggerFactory
 import org.springframework.dao.TransientDataAccessException
 import org.springframework.http.HttpHeaders

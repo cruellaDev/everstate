@@ -3,7 +3,7 @@ package everstate
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.context.ApplicationContext
 import org.springframework.core.annotation.AnnotatedElementUtils
@@ -21,7 +21,7 @@ import org.springframework.web.servlet.resource.ResourceHttpRequestHandler
 import org.springframework.web.servlet.view.UrlBasedViewResolver
 import org.springframework.web.servlet.view.xslt.XsltView
 import org.springframework.web.servlet.view.xslt.XsltViewResolver
-import org.testcontainers.containers.PostgreSQLContainer
+import org.testcontainers.postgresql.PostgreSQLContainer
 import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
 import org.testcontainers.utility.DockerImageName
@@ -37,7 +37,7 @@ import java.lang.reflect.WildcardType
 class SpringMvcExposureTest {
     companion object {
         @Container @JvmStatic
-        val postgres = PostgreSQLContainer<Nothing>(DockerImageName.parse(
+        val postgres = PostgreSQLContainer(DockerImageName.parse(
             "postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73")
             .asCompatibleSubstituteFor("postgres"))
 

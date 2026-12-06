@@ -1,6 +1,6 @@
 package everstate
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito.*
@@ -11,7 +11,7 @@ class SnapshotContextTest {
     @Test fun invalidWatermarkCombinationsFailBeforeDatabaseAccess() {
         val jdbc = mock(JdbcTemplate::class.java)
         val integrity = mock(Integrity::class.java)
-        val reconciliation = Reconciliation(jdbc, ObjectMapper(), integrity)
+        val reconciliation = Reconciliation(jdbc, tools.jackson.databind.json.JsonMapper.builder().build(), integrity)
         val invalid = listOf(
             SnapshotContext(consistency = SnapshotConsistency.WATERMARK),
             SnapshotContext(consistency = SnapshotConsistency.WATERMARK, watermark = " "),
@@ -33,7 +33,7 @@ class SnapshotContextTest {
     @Test fun resourceTypeIsValidatedEvenWithoutSnapshotResources() {
         val jdbc = mock(JdbcTemplate::class.java)
         val integrity = mock(Integrity::class.java)
-        val mapper = ObjectMapper()
+        val mapper = tools.jackson.databind.json.JsonMapper.builder().build()
         val reconciliation = Reconciliation(jdbc, mapper, integrity)
         for (type in listOf("a\u0000b", "\uD800", "\uDC00")) {
             for (resources in listOf(emptyList(), listOf(SnapshotResource("one", 1, mapper.createObjectNode())))) {

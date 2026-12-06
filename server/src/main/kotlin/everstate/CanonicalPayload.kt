@@ -1,6 +1,6 @@
 package everstate
 
-import com.fasterxml.jackson.databind.JsonNode
+import tools.jackson.databind.JsonNode
 import java.io.DataOutputStream
 import java.io.ByteArrayOutputStream
 
@@ -32,7 +32,7 @@ object CanonicalPayload {
                     }
                     n.isObject -> {
                         out.writeByte(6); out.writeInt(n.size())
-                        n.fieldNames().asSequence().sorted().forEach {
+                        n.propertyNames().sorted().forEach {
                             string(it); write(n.get(it), depth + 1)
                         }
                     }

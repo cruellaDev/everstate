@@ -6,7 +6,7 @@ import org.junit.jupiter.api.Test
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.jdbc.datasource.DriverManagerDataSource
 import org.springframework.dao.DataIntegrityViolationException
-import org.testcontainers.containers.PostgreSQLContainer
+import org.testcontainers.postgresql.PostgreSQLContainer
 import org.testcontainers.utility.DockerImageName
 import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
@@ -15,7 +15,7 @@ import java.util.UUID
 @Testcontainers
 class DigestMigrationTest {
     companion object {
-        @Container @JvmStatic val postgres = PostgreSQLContainer<Nothing>(DockerImageName.parse("postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73").asCompatibleSubstituteFor("postgres"))
+        @Container @JvmStatic val postgres = PostgreSQLContainer(DockerImageName.parse("postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73").asCompatibleSubstituteFor("postgres"))
     }
 
     @Test fun upgradePreservesLegacyButRejectsNewUndigestedEntries() {
@@ -36,7 +36,7 @@ class DigestMigrationTest {
         assertTrue(failure.mostSpecificCause.message.orEmpty().contains("New journal entries require a digest"))
         assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM journal_entries WHERE project_id=?", Int::class.java, project))
         val journal = Journal(jdbc)
-        val payload = com.fasterxml.jackson.databind.ObjectMapper().readTree("{}")
+        val payload = tools.jackson.databind.json.JsonMapper.builder().build().readTree("{}")
         val tx = org.springframework.transaction.support.TransactionTemplate(
             org.springframework.jdbc.datasource.DataSourceTransactionManager(ds))
         val replay = tx.execute { journal.append(project, AppendRequest("installation", "one", 0, "legacy", "REGISTERED", payload)) }

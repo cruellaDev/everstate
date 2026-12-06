@@ -1,6 +1,6 @@
 package everstate
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito.mock
@@ -15,7 +15,7 @@ class PathInputTest {
                 val jdbc = mock(JdbcTemplate::class.java)
                 val integrity = Integrity(jdbc)
                 val checkpoints = Checkpoints(jdbc, integrity)
-                val api = JournalApi(mock(Journal::class.java), jdbc, ObjectMapper(),
+                val api = JournalApi(mock(Journal::class.java), jdbc, tools.jackson.databind.json.JsonMapper.builder().build(),
                     mock(Reconciliation::class.java), integrity, checkpoints)
                 val project = UUID.randomUUID()
                 val checkpoint = Checkpoint(1, project, type, resource, 1, "0".repeat(64))

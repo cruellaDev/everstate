@@ -1,6 +1,6 @@
 package everstate
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 import org.springframework.http.HttpStatus
@@ -12,7 +12,7 @@ import org.springframework.mock.web.MockFilterChain
 import java.util.Locale
 
 class HttpHardeningTest {
-    private val mapper = ObjectMapper().addMixIn(ProblemDetail::class.java, ProblemDetailJacksonMixin::class.java)
+    private val mapper = tools.jackson.databind.json.JsonMapper.builder().addMixIn(ProblemDetail::class.java, ProblemDetailJacksonMixin::class.java).build()
     private val authentication = org.mockito.Mockito.mock(ProjectAuthentication::class.java)
     private fun filter(): HttpHardening {
         org.mockito.Mockito.`when`(authentication.authenticate(null)).thenReturn(java.util.UUID.randomUUID())

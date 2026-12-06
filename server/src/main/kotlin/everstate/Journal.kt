@@ -1,6 +1,6 @@
 package everstate
 
-import com.fasterxml.jackson.databind.JsonNode
+import tools.jackson.databind.JsonNode
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -8,8 +8,8 @@ import java.util.UUID
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.DeserializationFeature
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.DeserializationFeature
 
 data class AppendRequest(val resourceType: String, val resourceId: String,
     val expectedVersion: Long, val idempotencyKey: String, val operation: String, val payload: JsonNode)
@@ -19,7 +19,7 @@ class UnknownProject : RuntimeException("Unknown project")
 
 @Service
 class Journal(private val jdbc: JdbcTemplate) {
-    private val exactMapper = ObjectMapper().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+    private val exactMapper = tools.jackson.databind.json.JsonMapper.builder().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).build()
 
     @Transactional
     fun append(project: UUID, request: AppendRequest): Entry {

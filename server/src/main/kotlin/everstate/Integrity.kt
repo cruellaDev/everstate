@@ -1,7 +1,7 @@
 package everstate
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.DeserializationFeature
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.DeserializationFeature
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -13,7 +13,7 @@ data class IntegrityResult(val status: String, val checked: Long, val headVersio
 
 @Service
 class Integrity(private val jdbc: JdbcTemplate) {
-    private val mapper = ObjectMapper().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+    private val mapper = tools.jackson.databind.json.JsonMapper.builder().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).build()
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ, timeout = 30)
     fun verify(project: UUID, type: String, id: String): IntegrityResult {
@@ -50,7 +50,7 @@ class Integrity(private val jdbc: JdbcTemplate) {
                 val actual = try {
                     JournalDigest.compute(project, type, id, row.version, row.id, row.operation,
                         row.key, CanonicalPayload.encode(mapper.readTree(row.payload)), previous, row.timestamp)
-                } catch (_: com.fasterxml.jackson.core.JsonProcessingException) {
+                } catch (_: tools.jackson.core.JacksonException) {
                     return failure("MALFORMED_RECORD")
                 } catch (_: IllegalArgumentException) {
                     return failure("MALFORMED_RECORD")

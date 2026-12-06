@@ -1,6 +1,6 @@
 package everstate
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 import org.springframework.jdbc.core.JdbcTemplate
@@ -9,7 +9,7 @@ import org.springframework.jdbc.datasource.DataSourceTransactionManager
 import org.springframework.transaction.support.TransactionTemplate
 import org.springframework.dao.DataAccessException
 import org.flywaydb.core.Flyway
-import org.testcontainers.containers.PostgreSQLContainer
+import org.testcontainers.postgresql.PostgreSQLContainer
 import org.testcontainers.utility.DockerImageName
 import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
@@ -18,7 +18,7 @@ import java.util.UUID
 @Testcontainers
 class RuntimeRoleTest {
     companion object {
-        @Container @JvmStatic val postgres = PostgreSQLContainer<Nothing>(DockerImageName.parse("postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73").asCompatibleSubstituteFor("postgres"))
+        @Container @JvmStatic val postgres = PostgreSQLContainer(DockerImageName.parse("postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73").asCompatibleSubstituteFor("postgres"))
     }
     @Test fun restrictedRoleCanAppendAndReadButNotRewrite() {
         val owner = DriverManagerDataSource(postgres.jdbcUrl, postgres.username, postgres.password)
@@ -34,7 +34,7 @@ class RuntimeRoleTest {
         val runtime = DriverManagerDataSource(postgres.jdbcUrl, "everstate_runtime", "test-only-password")
         val jdbc = JdbcTemplate(runtime)
         val tx = TransactionTemplate(DataSourceTransactionManager(runtime))
-        val request = AppendRequest("installation", "one", 0, "key", "REGISTERED", ObjectMapper().createObjectNode())
+        val request = AppendRequest("installation", "one", 0, "key", "REGISTERED", tools.jackson.databind.json.JsonMapper.builder().build().createObjectNode())
         val entry = tx.execute { Journal(jdbc).append(project, request) }!!
         assertEquals(1L, entry.version)
         assertEquals(entry, tx.execute { Journal(jdbc).append(project, request) })

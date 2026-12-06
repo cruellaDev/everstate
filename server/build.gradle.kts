@@ -4,17 +4,13 @@ buildscript {
     }
     configurations.classpath {
         resolutionStrategy.activateDependencyLocking()
-        resolutionStrategy.force("com.fasterxml.jackson.core:jackson-core:2.21.7",
-            "com.fasterxml.jackson.core:jackson-databind:2.21.7",
-            "org.apache.httpcomponents.core5:httpcore5:5.4.3",
-            "org.apache.httpcomponents.core5:httpcore5-h2:5.4.3")
     }
 }
 
 plugins {
-    kotlin("jvm") version "2.1.21"
-    kotlin("plugin.spring") version "2.1.21"
-    id("org.springframework.boot") version "3.5.16"
+    kotlin("jvm") version "2.4.21"
+    kotlin("plugin.spring") version "2.4.21"
+    id("org.springframework.boot") version "4.2.0"
     id("io.spring.dependency-management") version "1.1.7"
 }
 dependencyLocking {
@@ -22,19 +18,17 @@ dependencyLocking {
     lockMode.set(LockMode.STRICT)
 }
 kotlin { jvmToolchain(21) }
-extra["jackson-bom.version"] = "2.21.7"
-extra["tomcat.version"] = "10.1.62"
-extra["postgresql.version"] = "42.7.12"
 dependencies {
-    implementation("org.springframework.boot:spring-boot-starter-web")
+    implementation("org.springframework.boot:spring-boot-starter-webmvc")
     implementation("org.springframework.boot:spring-boot-starter-jdbc")
-    implementation("com.fasterxml.jackson.module:jackson-module-kotlin")
-    implementation("org.flywaydb:flyway-core")
+    implementation("tools.jackson.module:jackson-module-kotlin")
+    implementation("org.springframework.boot:spring-boot-starter-flyway")
     implementation("org.flywaydb:flyway-database-postgresql")
     runtimeOnly("org.postgresql:postgresql")
-    testImplementation("org.springframework.boot:spring-boot-starter-test")
-    testImplementation("org.testcontainers:postgresql")
-    testImplementation("org.testcontainers:junit-jupiter")
+    testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
+    testImplementation("org.springframework.boot:spring-boot-starter-jackson-test")
+    testImplementation("org.testcontainers:testcontainers-postgresql")
+    testImplementation("org.testcontainers:testcontainers-junit-jupiter")
 }
 tasks.test { useJUnitPlatform() }
 tasks.withType<AbstractArchiveTask>().configureEach {
