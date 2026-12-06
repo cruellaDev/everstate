@@ -17,6 +17,12 @@ if "$temporary/lock/gradlew" -p "$temporary/lock" --offline --no-daemon resolveL
   echo 'Missing lock entry was accepted' >&2; exit 1
 fi
 grep -qi 'lock state' "$temporary/lock.log" || { cat "$temporary/lock.log"; exit 1; }
+copy_project "$temporary/buildscript"
+rm "$temporary/buildscript/buildscript-gradle.lockfile"
+if "$temporary/buildscript/gradlew" -p "$temporary/buildscript" --offline --no-daemon resolveLockedDependencies > "$temporary/buildscript.log" 2>&1; then
+  echo 'Missing buildscript lock state was accepted' >&2; exit 1
+fi
+grep -qi 'lock state' "$temporary/buildscript.log" || { cat "$temporary/buildscript.log"; exit 1; }
 copy_project "$temporary/checksum"
 python3 - "$temporary/checksum/gradle/verification-metadata.xml" <<'PY'
 import sys
@@ -41,4 +47,4 @@ if "$temporary/checksum/gradlew" -p "$temporary/checksum" --offline --no-daemon 
   echo 'Incorrect artifact checksum was accepted' >&2; exit 1
 fi
 grep -q 'Dependency verification failed' "$temporary/checksum.log" || { cat "$temporary/checksum.log"; exit 1; }
-echo 'Strict lock state and artifact checksum mismatch rejection verified'
+echo 'Strict project/buildscript lock state and artifact checksum mismatch rejection verified'
