@@ -1,0 +1,72 @@
+import java.io.File
+
+plugins { `java-library` }
+group = "dev.everstate"
+version = "0.1.0-alpha-SNAPSHOT"
+java { toolchain { languageVersion.set(JavaLanguageVersion.of(21)) } }
+dependencyLocking {
+    lockAllConfigurations()
+    lockMode.set(LockMode.STRICT)
+}
+val kotlinCompiler by configurations.creating
+val kotlinExample by configurations.creating
+dependencies {
+    api("com.fasterxml.jackson.core:jackson-databind:2.21.7")
+    testImplementation("org.junit.jupiter:junit-jupiter:5.12.2")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.12.2")
+    kotlinCompiler("org.jetbrains.kotlin:kotlin-compiler-embeddable:2.1.21")
+    kotlinExample("org.jetbrains.kotlin:kotlin-stdlib:2.1.21")
+}
+tasks.test { useJUnitPlatform() }
+tasks.withType<AbstractArchiveTask>().configureEach {
+    isPreserveFileTimestamps = false
+    isReproducibleFileOrder = true
+}
+tasks.register("resolveLockedDependencies") {
+    doLast { configurations.filter { it.isCanBeResolved }.forEach { it.resolve() } }
+}
+tasks.register<Sync>("stageAudit") {
+    dependsOn(tasks.jar)
+    into(layout.buildDirectory.dir("supply-chain/artifact"))
+    from(tasks.jar)
+    from(configurations.runtimeClasspath)
+    doLast {
+        val libraries = configurations.runtimeClasspath.get().files.map { it.name }.sorted()
+        layout.buildDirectory.file("supply-chain/runtime-libraries.json").get().asFile.writeText(
+            "{\"sdkJar\":\"${tasks.jar.get().archiveFileName.get()}\",\"version\":\"${project.version}\",\"runtimeLibraries\":[" +
+                libraries.joinToString(",") { "\"$it\"" } + "]}")
+    }
+}
+val javaExample = tasks.register<JavaCompile>("compileJavaExample") {
+    dependsOn(tasks.classes)
+    source(fileTree("../examples/sdk-java/src/main/java") { include("**/*.java") })
+    classpath = sourceSets.main.get().runtimeClasspath
+    destinationDirectory.set(layout.buildDirectory.dir("examples/java"))
+    options.release.set(21)
+}
+val kotlinExampleCompile = tasks.register<JavaExec>("compileKotlinExample") {
+    dependsOn(tasks.classes)
+    classpath = kotlinCompiler
+    mainClass.set("org.jetbrains.kotlin.cli.jvm.K2JVMCompiler")
+    doFirst {
+        args("-no-stdlib", "-no-reflect", "-jvm-target", "21", "-classpath",
+            (sourceSets.main.get().runtimeClasspath + kotlinExample).asPath,
+            "-d", layout.buildDirectory.dir("examples/kotlin").get().asFile.absolutePath)
+        args(fileTree("../examples/sdk-kotlin/src/main/kotlin") { include("**/*.kt") }.files.map { it.absolutePath })
+    }
+}
+tasks.register("compileExamples") { dependsOn(javaExample, kotlinExampleCompile) }
+val stageExampleLibraries = tasks.register<Sync>("stageExampleLibraries") {
+    from(configurations.runtimeClasspath)
+    from(kotlinExample)
+    into(layout.buildDirectory.dir("example-libs"))
+}
+tasks.register("writeExampleClasspath") {
+    dependsOn("compileExamples", stageExampleLibraries)
+    doLast {
+        layout.buildDirectory.file("example-classpath.txt").get().asFile.writeText(
+            (listOf("sdk/build/examples/java", "sdk/build/examples/kotlin", "sdk/build/classes/java/main",
+                "sdk/build/resources/main") + layout.buildDirectory.dir("example-libs").get().asFile
+                .listFiles()!!.map { "sdk/build/example-libs/${it.name}" }.sorted()).joinToString(File.pathSeparator))
+    }
+}

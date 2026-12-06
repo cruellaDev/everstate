@@ -23,11 +23,18 @@ class SupplyChainPolicyTest(unittest.TestCase):
             {'Name': 'org.postgresql:postgresql', 'Version': '42.7.12'},
             {'Name': 'org.apache.tomcat.embed:tomcat-embed-core', 'Version': '10.1.62'},
         ]
+        self.sdk_packages = [{'Name': 'com.fasterxml.jackson.core:jackson-databind', 'Version': '2.21.7'}]
+        self.sdk_name = 'everstate-sdk-0.1.0-alpha-SNAPSHOT.jar'
+        self.sdk_libraries = ['jackson-databind-2.21.7.jar']
         self.documents = {
             'image-inspect.json': [],
             'runtime-image.tar': {'fixture': 'checksum-only test archive'},
             'scanner.json': {'VulnerabilityDB': {'UpdatedAt': '2026-12-06T00:00:00Z'}},
             'external-images.json': [self.external],
+            'sdk-runtime-libraries.json': {'version': '0.1.0-alpha-SNAPSHOT', 'sdkJar': self.sdk_name,
+                                           'runtimeLibraries': self.sdk_libraries.copy()},
+            'sdk.cdx.json': {'components': [{'name': package['Name'], 'version': package['Version']} for package in self.sdk_packages]},
+            'sdk-artifact.json': {'Results': [{'Target': 'SDK runtime', 'Packages': self.sdk_packages}]},
             'server.cdx.json': {
                 'components': [
                     {'name': package['Name'], 'version': package['Version']}
@@ -37,7 +44,7 @@ class SupplyChainPolicyTest(unittest.TestCase):
             'source.json': {
                 'Results': [
                     {'Target': target, 'Packages': self.packages}
-                    for target in ('server/gradle.lockfile', 'server/buildscript-gradle.lockfile', 'tests/browser/package-lock.json')
+                    for target in ('server/gradle.lockfile', 'server/buildscript-gradle.lockfile', 'sdk/gradle.lockfile', 'tests/browser/package-lock.json')
                 ],
             },
             'artifact.json': {'Results': [{'Target': 'Java', 'Packages': self.packages}]},
@@ -45,12 +52,12 @@ class SupplyChainPolicyTest(unittest.TestCase):
             'external-0.json': self.image_report(),
         }
         self.manifest = {
-            'schemaVersion': 1,
+            'schemaVersion': 2,
             'artifactSha256': 'b' * 64,
             'artifactLibraries': [package['Name'].split(':')[-1] + '-' + package['Version'] + '.jar' for package in self.packages],
             'scans': [
                 {'scope': scope, 'file': scope + '.json'}
-                for scope in ('source', 'artifact', 'runtime')
+                for scope in ('source', 'artifact', 'runtime', 'sdk-artifact')
             ] + [{'scope': 'external:' + self.external, 'file': 'external-0.json'}],
         }
         self.exceptions = []
@@ -88,6 +95,21 @@ class SupplyChainPolicyTest(unittest.TestCase):
         artifact = self.artifact_bytes()
         (self.reports / 'server.jar').write_bytes(artifact)
         self.manifest['artifactSha256'] = hashlib.sha256(artifact).hexdigest()
+        sdk_directory = self.reports / 'sdk-artifact'
+        sdk_directory.mkdir(exist_ok=True)
+        sdk_bytes = io.BytesIO()
+        with zipfile.ZipFile(sdk_bytes, 'w') as archive:
+            archive.writestr(zipfile.ZipInfo('dev/everstate/sdk/Fixture.class'), b'fixture')
+        for name in [self.sdk_name] + self.sdk_libraries:
+            (sdk_directory / name).write_bytes(sdk_bytes.getvalue())
+        sdk_hash = hashlib.sha256(sdk_bytes.getvalue()).hexdigest()
+        self.manifest['sdkArtifact'] = {
+            'jar': 'sdk-artifact/' + self.sdk_name, 'sha256': sdk_hash, 'version': '0.1.0-alpha-SNAPSHOT',
+            'runtimeLibraries': [{'file': 'sdk-artifact/' + name, 'sha256': sdk_hash} for name in self.sdk_libraries],
+        }
+        self.documents['sdk.cdx.json']['metadata'] = {'component': {
+            'name': 'everstate-sdk', 'version': '0.1.0-alpha-SNAPSHOT', 'hashes': [{'alg': 'SHA-256', 'content': sdk_hash}],
+        }}
         for name, document in self.documents.items():
             (self.reports / name).write_text(json.dumps(document), encoding='utf-8')
         self.manifest['sha256'] = {
@@ -95,6 +117,7 @@ class SupplyChainPolicyTest(unittest.TestCase):
             for name in self.documents
         }
         self.manifest['sha256']['server.jar'] = self.manifest['artifactSha256']
+        self.manifest['sha256'].update({'sdk-artifact/' + name: sdk_hash for name in [self.sdk_name] + self.sdk_libraries})
         self.write_manifest()
         (self.reports / 'exceptions.json').write_text(json.dumps({'exceptions': self.exceptions}), encoding='utf-8')
 
@@ -183,7 +206,7 @@ class SupplyChainPolicyTest(unittest.TestCase):
         self.write_evidence()
         result = self.run_gate()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn('Supply-chain gate passed: 4 scans, 3 packaged libraries', result.stdout)
+        self.assertIn('Supply-chain gate passed: 5 scans, 3 packaged libraries', result.stdout)
 
     def test_high_and_critical_without_exception_fail(self):
         for severity in ('HIGH', 'CRITICAL'):
@@ -265,7 +288,110 @@ class SupplyChainPolicyTest(unittest.TestCase):
     def test_missing_source_lockfile_fails(self):
         self.documents['source.json']['Results'].pop()
         self.write_evidence()
-        self.assert_rejected('Missing source lockfile result: package-lock.json')
+        self.assert_rejected('Missing source lockfile result: tests/browser/package-lock.json')
+
+    def test_sdk_scope_is_mandatory(self):
+        self.manifest['scans'] = [scan for scan in self.manifest['scans'] if scan['scope'] != 'sdk-artifact']
+        self.write_evidence()
+        self.assert_rejected('Missing or duplicate scan scopes')
+
+    def test_source_sdk_lock_is_not_confused_with_server_lock(self):
+        self.documents['source.json']['Results'][2]['Target'] = 'other/gradle.lockfile'
+        self.write_evidence()
+        self.assert_rejected('Missing source lockfile result: sdk/gradle.lockfile')
+
+    def test_source_absolute_paths_are_normalized_without_basename_matching(self):
+        for result in self.documents['source.json']['Results']:
+            result['Target'] = '/source/' + result['Target']
+        self.write_evidence()
+        self.assertEqual(self.run_gate().returncode, 0)
+
+    def test_sdk_artifact_hash_cannot_be_substituted(self):
+        self.write_evidence()
+        self.manifest['sdkArtifact']['sha256'] = 'a' * 64
+        self.write_manifest()
+        self.assert_rejected('SDK artifact subject does not match actual JAR bytes')
+
+    def test_sdk_retained_runtime_files_are_mandatory(self):
+        self.write_evidence()
+        (self.reports / 'sdk-artifact' / self.sdk_libraries[0]).unlink()
+        self.assert_rejected('No such file or directory')
+
+    def test_sdk_runtime_inventory_requires_actual_file_set(self):
+        self.write_evidence()
+        (self.reports / 'sdk-artifact' / 'unlisted.jar').write_bytes(b'unlisted')
+        self.assert_rejected('SDK retained artifact directory differs')
+
+    def test_sdk_runtime_metadata_is_bound_to_manifest(self):
+        self.documents['sdk-runtime-libraries.json']['runtimeLibraries'] = []
+        self.write_evidence()
+        self.assert_rejected('SDK runtime metadata differs from manifest')
+
+    def test_sdk_runtime_library_hash_is_checked(self):
+        self.write_evidence()
+        self.manifest['sdkArtifact']['runtimeLibraries'][0]['sha256'] = 'a' * 64
+        self.write_manifest()
+        self.assert_rejected('SDK runtime library hash mismatch')
+
+    def test_sdk_runtime_libraries_require_sbom_and_scan_coverage(self):
+        self.documents['sdk.cdx.json']['components'] = []
+        self.write_evidence()
+        self.assert_rejected('SDK runtime JARs absent from SBOM')
+        self.documents['sdk.cdx.json']['components'] = [{'name': package['Name'], 'version': package['Version']} for package in self.sdk_packages]
+        self.documents['sdk-artifact.json']['Results'][0]['Packages'] = [{'Name': 'wrong', 'Version': '1'}]
+        self.write_evidence()
+        self.assert_rejected('SDK runtime JARs absent from vulnerability scan')
+
+    def test_sdk_own_sbom_identity_requires_actual_hash(self):
+        self.write_evidence()
+        self.documents['sdk.cdx.json']['metadata']['component']['hashes'] = []
+        path = self.reports / 'sdk.cdx.json'
+        path.write_text(json.dumps(self.documents['sdk.cdx.json']))
+        self.manifest['sha256']['sdk.cdx.json'] = hashlib.sha256(path.read_bytes()).hexdigest()
+        self.write_manifest()
+        self.assert_rejected('SDK SBOM lacks exact own artifact identity/hash')
+
+    def test_sdk_evidence_checksums_are_required(self):
+        for name in ('sdk.cdx.json', 'sdk-runtime-libraries.json', 'sdk-artifact/' + self.sdk_name,
+                     'sdk-artifact/' + self.sdk_libraries[0]):
+            with self.subTest(name=name):
+                self.write_evidence()
+                del self.manifest['sha256'][name]
+                self.write_manifest()
+                self.assert_rejected('Mandatory evidence absent from checksums')
+
+    def test_server_exception_does_not_waive_sdk_finding(self):
+        self.add_finding()
+        self.documents['sdk-artifact.json']['Results'][0]['Vulnerabilities'] = self.documents['artifact.json']['Results'][0]['Vulnerabilities']
+        self.exceptions = [self.exact_exception()]
+        self.write_evidence()
+        self.assert_rejected('Unwaived HIGH/CRITICAL: CVE-2026-00001 | org.springframework.boot:spring-boot | 3.5.16 | sdk-artifact')
+
+    def test_sdk_exception_requires_own_artifact_subject(self):
+        self.add_finding()
+        self.documents['sdk-artifact.json']['Results'][0]['Vulnerabilities'] = self.documents['artifact.json']['Results'][0]['Vulnerabilities']
+        del self.documents['artifact.json']['Results'][0]['Vulnerabilities']
+        exception = self.exact_exception()
+        exception['scope'] = 'sdk-artifact'
+        self.exceptions = [exception]
+        self.write_evidence()
+        self.assert_rejected('Exception subject does not match artifact/image digest')
+        exception['subject'] = 'artifact:sha256:' + self.manifest['sdkArtifact']['sha256']
+        self.write_evidence()
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_sdk_manifest_cannot_omit_runtime_dependencies(self):
+        self.write_evidence()
+        self.manifest['sdkArtifact']['runtimeLibraries'] = []
+        self.write_manifest()
+        self.assert_rejected('Empty or duplicate SDK runtime inventory')
+
+    def test_sdk_artifact_paths_cannot_escape_retained_directory(self):
+        self.write_evidence()
+        self.manifest['sdkArtifact']['jar'] = '../server.jar'
+        self.write_manifest()
+        self.assert_rejected('Invalid SDK artifact path')
 
     def test_missing_sbom_library_fails(self):
         self.documents['server.cdx.json']['components'].pop()

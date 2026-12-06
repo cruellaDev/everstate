@@ -26,4 +26,6 @@ P0 blocks alpha; P1 resolve before affected feature or alpha; P2 evidence-driven
 
 Green CI is not production readiness. Close only with evidence.
 
+Two-track continuation: adoption work may proceed independently of the unresolved release gate. The independent JVM SDK adds strict locks/checksum verification, separate artifact/SBOM/runtime-library evidence and mock/packaged-server tests; none closes TD-09 or TD-10. TD-13 remains deferred for advanced observability/Helm, even when bounded alpha liveness/readiness is implemented. TD-07 full architecture/integration review remains open and outside this task. No baseline debt item is deleted or reclassified by adding SDK examples or health; any new release-blocking finding must be fixed in its affected feature rather than hidden under inherited red CI.
+
 Current baseline: 20 items — 14 verified, 2 partial (TD-09/10), 1 open (TD-07), 3 deferred. Supply-chain findings remain under TD-09 rather than inflating the baseline count; applicable critical exposure blocks release and must not be waved through as a P1 documentation task. TD-10 remains P0 and production exposure stays prohibited.

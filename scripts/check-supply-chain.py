@@ -16,12 +16,21 @@ def read_json(path):
 def check(reports, exceptions_path):
     manifest = read_json(reports / 'manifest.json')
     errors = []
-    if manifest.get('schemaVersion') != 1:
+    if manifest.get('schemaVersion') != 2:
         errors.append('Unsupported evidence manifest')
     artifact_hash = manifest.get('artifactSha256', '')
     if not re.fullmatch(r'[a-f0-9]{64}', artifact_hash):
         errors.append('Missing exact artifact SHA-256 subject')
-    mandatory = {'server.jar', 'server.cdx.json', 'runtime-image.tar', 'image-inspect.json', 'scanner.json', 'external-images.json'}
+    sdk = manifest['sdkArtifact']
+    sdk_jar = sdk['jar']
+    sdk_libraries = sdk['runtimeLibraries']
+    sdk_paths = [sdk_jar] + [library['file'] for library in sdk_libraries]
+    if any(not re.fullmatch(r'sdk-artifact/[^/]+\.jar', name) or pathlib.PurePosixPath(name).name in ('.', '..') for name in sdk_paths):
+        raise ValueError('Invalid SDK artifact path')
+    if len(sdk_paths) != len(set(sdk_paths)) or not sdk_libraries:
+        errors.append('Empty or duplicate SDK runtime inventory')
+    mandatory = {'server.jar', 'server.cdx.json', 'runtime-image.tar', 'image-inspect.json', 'scanner.json', 'external-images.json',
+                 'sdk-runtime-libraries.json', 'sdk.cdx.json'} | set(sdk_paths)
     missing_checksums = mandatory - manifest['sha256'].keys()
     if missing_checksums:
         errors.append('Mandatory evidence absent from checksums: ' + ', '.join(sorted(missing_checksums)))
@@ -32,6 +41,40 @@ def check(reports, exceptions_path):
                 checksum.update(block)
         if checksum.hexdigest() != expected:
             errors.append('Evidence checksum mismatch: ' + name)
+    actual_sdk_hash = hashlib.sha256((reports / sdk_jar).read_bytes()).hexdigest()
+    if not re.fullmatch(r'[a-f0-9]{64}', sdk.get('sha256', '')) or sdk['sha256'] != actual_sdk_hash:
+        errors.append('SDK artifact subject does not match actual JAR bytes')
+    with zipfile.ZipFile(reports / sdk_jar) as archive:
+        if not any(name.endswith('.class') for name in archive.namelist()):
+            errors.append('SDK artifact contains no compiled classes')
+    sdk_metadata = read_json(reports / 'sdk-runtime-libraries.json')
+    sdk_inventory = [pathlib.PurePosixPath(library['file']).name for library in sdk_libraries]
+    if (sdk_metadata.get('sdkJar') != pathlib.PurePosixPath(sdk_jar).name
+            or not isinstance(sdk.get('version'), str) or not sdk['version']
+            or sdk_metadata.get('version') != sdk['version']
+            or sorted(sdk_metadata.get('runtimeLibraries', [])) != sorted(sdk_inventory)):
+        errors.append('SDK runtime metadata differs from manifest')
+    actual_sdk_files = {path.name for path in (reports / 'sdk-artifact').iterdir() if path.is_file()}
+    if actual_sdk_files != {pathlib.PurePosixPath(name).name for name in sdk_paths}:
+        errors.append('SDK retained artifact directory differs from runtime inventory')
+    for library in sdk_libraries:
+        if hashlib.sha256((reports / library['file']).read_bytes()).hexdigest() != library['sha256']:
+            errors.append('SDK runtime library hash mismatch: ' + library['file'])
+        with zipfile.ZipFile(reports / library['file']) as archive:
+            if not archive.namelist():
+                errors.append('Empty SDK runtime library: ' + library['file'])
+    sdk_sbom = read_json(reports / 'sdk.cdx.json')
+    sdk_component = sdk_sbom.get('metadata', {}).get('component', {})
+    sdk_hashes = sdk_component.get('hashes', [])
+    if (sdk_component.get('name') != 'everstate-sdk' or sdk_component.get('version') != sdk['version']
+            or {'alg': 'SHA-256', 'content': actual_sdk_hash} not in sdk_hashes):
+        errors.append('SDK SBOM lacks exact own artifact identity/hash')
+    sdk_components = sdk_sbom.get('components', [])
+    sdk_component_jars = {component.get('name', '').split(':')[-1] + '-' + component.get('version', '') + '.jar'
+                          for component in sdk_components}
+    missing_sdk_components = sorted(set(sdk_inventory) - sdk_component_jars)
+    if missing_sdk_components:
+        errors.append('SDK runtime JARs absent from SBOM: ' + ', '.join(missing_sdk_components))
     scanner = read_json(reports / 'scanner.json')
     if not scanner.get('VulnerabilityDB'):
         errors.append('Missing vulnerability database metadata')
@@ -80,6 +123,8 @@ def check(reports, exceptions_path):
         subject = 'artifact:sha256:' + artifact_hash
         if scope.startswith('external:'):
             subject = 'image:' + scope.rsplit('@', 1)[-1]
+        elif scope == 'sdk-artifact':
+            subject = 'artifact:sha256:' + sdk['sha256']
         elif scope not in ('source', 'artifact', 'runtime'):
             errors.append('Invalid exception scope: ' + scope)
             continue
@@ -91,7 +136,7 @@ def check(reports, exceptions_path):
     references = read_json(reports / 'external-images.json')
     if not references:
         errors.append('Empty external image inventory')
-    expected_scopes = {'source', 'artifact', 'runtime'} | {'external:' + reference for reference in references}
+    expected_scopes = {'source', 'artifact', 'runtime', 'sdk-artifact'} | {'external:' + reference for reference in references}
     if {scan['scope'] for scan in scans} != expected_scopes or len(scans) != len(expected_scopes):
         errors.append('Missing or duplicate scan scopes')
     total_findings = 0
@@ -110,13 +155,20 @@ def check(reports, exceptions_path):
             if not report.get('Metadata', {}).get('OS') or not any(result.get('Class') == 'os-pkgs' for result in results):
                 errors.append('Missing operating-system inventory: ' + scan['scope'])
         if scan['scope'] == 'source':
-            targets = {pathlib.PurePosixPath(result.get('Target', '')).name for result in results}
-            for target in ('gradle.lockfile', 'buildscript-gradle.lockfile', 'package-lock.json'):
+            def source_target(result):
+                return result.get('Target', '').removeprefix('/source/').removeprefix('./')
+            targets = {source_target(result) for result in results}
+            for target in ('server/gradle.lockfile', 'server/buildscript-gradle.lockfile', 'sdk/gradle.lockfile', 'tests/browser/package-lock.json'):
                 if target not in targets:
                     errors.append('Missing source lockfile result: ' + target)
-                matching = [result for result in results if pathlib.PurePosixPath(result.get('Target', '')).name == target]
+                matching = [result for result in results if source_target(result) == target]
                 if len(matching) != 1 or not matching[0].get('Packages'):
                     errors.append('Empty source lockfile inventory or duplicate target: ' + target)
+        if scan['scope'] == 'sdk-artifact':
+            sdk_scanned_jars = {package.get('Name', '').split(':')[-1] + '-' + package.get('Version', '') + '.jar' for package in packages}
+            missing_sdk_packages = sorted(set(sdk_inventory) - sdk_scanned_jars)
+            if missing_sdk_packages:
+                errors.append('SDK runtime JARs absent from vulnerability scan: ' + ', '.join(missing_sdk_packages))
         if scan['scope'] in ('artifact', 'runtime'):
             scanned_jars = {package.get('Name', '').split(':')[-1] + '-' + package.get('Version', '') + '.jar' for package in packages}
             unscanned = sorted(set(inventory) - scanned_jars)

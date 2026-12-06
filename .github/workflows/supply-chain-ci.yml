@@ -27,6 +27,7 @@ jobs:
           test "$(npm --version)" = '10.9.9'
           python3 scripts/test-supply-chain-policy.py
       - run: bash scripts/test-dependency-controls.sh
+      - run: bash scripts/test-sdk-dependency-controls.sh
       - run: npm ci --ignore-scripts
         working-directory: tests/browser
       - run: bash scripts/test-node-lock.sh
