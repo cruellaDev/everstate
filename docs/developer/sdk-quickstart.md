@@ -12,6 +12,26 @@ bash scripts/test-sdk-integration.sh
 
 The script builds the packaged server and SDK, compiles both languages, migrates as the owner and runs the API with the restricted runtime role. It creates synthetic projects and keys, masks keys in GitHub Actions and removes its own database volume on exit. Do not enable shell tracing. Keys are passed in environment variables, not URLs or command arguments. Environment access remains a local process/administrator trust boundary.
 
+### Validate a separate application directory
+
+```sh
+bash scripts/test-sdk-independent.sh
+```
+
+This second entry point stages the unpublished SDK JAR and its three Jackson runtime JARs, copies the example sources into a separate temporary consumer directory and recompiles Java and Kotlin there. Neither the compiler's application classpath nor the running application classpath includes SDK source classes or SDK module class directories. Kotlin's standard library belongs to the Kotlin application, not the Java SDK runtime. The Kotlin compiler is obtained through the existing locked and checksum-verified SDK tooling configuration; no new package registry or insecure download path is added.
+
+The script runs the existing real-server tests from an isolated temporary harness. Only its copied test fixture is instrumented to mark the first successful append and write/export a checkpoint to a separate directory outside the repository. The fixture reloads that file and compares it against the actual server. The temporary checkpoint is deleted after this test: this verifies file round-tripping and comparison, **not durable independent checkpoint retention**. Choose and protect an independent retention location in a real application.
+
+Results are saved in `sdk/build/adoption/measurement.json` and `sdk/build/adoption/installation-report.json`. Timings identify whether builds were skipped and explicitly do not claim cold-install measurement. `SDK_SKIP_BUILD=true` is only for a previously built, reviewed SDK/server artifact; leave it unset for the default build-and-run walkthrough. The [adoption validation record](../reviews/2026-12-06-adoption-validation.md) records actual measurements and gaps.
+
+After prerequisites, either walkthrough requires one command and no manual API-key copying: its disposable local keys and projects are provisioned automatically. A real application still needs these explicit integration steps:
+
+1. Build and distribute the unpublished SDK plus its locked runtime dependencies locally; no public Maven coordinate is available.
+2. Configure the authenticated base URL and safely provide a project API key. Do not use the demo's trusted database-owner provisioning on an exposed service.
+3. Define resource/version semantics and persist immutable append intent and idempotency identity in the application.
+4. Choose the application's dual-write/outage policy and independent evidence retention, then obtain a coordinated snapshot.
+5. Review reconciliation findings and external receipts before corrective actions; do not automate external-effect replay from absence.
+
 The executable sources are:
 
 - `examples/sdk-java/src/main/java/dev/everstate/examples/InstallationRecovery.java`: installer registration and a **real customer-database logical restore**.

@@ -21,3 +21,4 @@ jobs:
       - run: ./server/gradlew -p sdk --no-daemon clean test writeExampleClasspath stageAudit
       - run: bash scripts/test-sdk-dependency-controls.sh
       - run: bash scripts/test-sdk-integration.sh
+      - run: bash scripts/test-sdk-independent.sh
