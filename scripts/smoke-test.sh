@@ -11,7 +11,7 @@ cleanup() {
 }
 trap cleanup EXIT
 docker compose up -d --wait
-(cd server && exec gradle --no-daemon bootRun) >"$log" 2>&1 &
+(cd server && exec ./gradlew --no-daemon bootRun) >"$log" 2>&1 &
 pid=$!
 ready=false
 for i in $(seq 1 120); do

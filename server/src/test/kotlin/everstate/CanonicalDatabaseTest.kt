@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.DeserializationFeature
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Test
 import org.testcontainers.containers.PostgreSQLContainer
+import org.testcontainers.utility.DockerImageName
 import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
 import java.sql.DriverManager
@@ -12,7 +13,7 @@ import java.sql.DriverManager
 @Testcontainers
 class CanonicalDatabaseTest {
     companion object {
-        @Container @JvmStatic val postgres = PostgreSQLContainer<Nothing>("postgres:17-alpine")
+        @Container @JvmStatic val postgres = PostgreSQLContainer<Nothing>(DockerImageName.parse("postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73").asCompatibleSubstituteFor("postgres"))
     }
     @Test fun exactDecimalAndNestedPayloadRoundTrip() {
         val mapper = ObjectMapper().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)

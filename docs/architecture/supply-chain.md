@@ -1,0 +1,83 @@
+# Alpha software supply chain
+
+TD-09 is **partial**, not an approval to release or expose production. Pinning preserves a reviewed input; it does not make that input safe. HIGH/CRITICAL findings are blocking unless an exact, time-limited, evidence-backed not-affected decision is reviewed. The initial exception file is empty. A failed audit is not a clean scan, and an intentionally failing security gate must not be bypassed to merge.
+
+## Inventory and controls
+
+| Surface | Control and remaining trust |
+|---|---|
+| Gradle | Wrapper 8.14.8, official distribution SHA-256 and separately checked wrapper JAR; no ambient Gradle in CI/container build |
+| JVM | Strict locks for all resolvable project configurations and buildscript classpath; SHA-256 verification of artifacts and metadata, including plugins/tests; Maven Central and Gradle Plugin Portal only |
+| Runtime dependencies | Boot 3.5.16, Jackson 2.21.7, Tomcat 10.1.62, PostgreSQL JDBC 42.7.12; plugin HTTP Core 5.4.3 overrides address scan findings; Kotlin 2.1.21 retained |
+| Browser | Exact Playwright 1.55.1, committed npm lock with integrity values, npm ci --ignore-scripts, Node 22.23.5/npm 10.9.9; local installed Playwright downloads Chromium explicitly |
+| Images | Official Temurin 21 JDK/JRE, PostgreSQL 17, NGINX 1.30, Alpine 3.23 and Testcontainers Ryuk 0.12.0 pinned by multi-platform manifest digest; Dockerfiles/Compose/test helper configuration are inventory inputs |
+| CI | All external actions full-SHA pinned, contents:read, checkout persist-credentials:false, no shared dependency caches, no pull_request_target, schedules, PR-title interpolation, registry push, or signing credentials |
+| Tools | Trivy 0.77.0 image pinned by manifest SHA-256; Python standard library policy checker; Docker/Compose and OS utilities remain hosted-runner platform inputs, not hermetically pinned |
+
+No declared dynamic or SNAPSHOT dependency versions are intended. Locks constrain resolved versions; verification rejects different bytes for those versions. Neither replaces the other. `resolveLockedDependencies` covers resolvable configurations rather than only runtimeClasspath. Buildscript locking includes plugin transitive dependencies. Verification metadata has no blanket trusted-artifact or ignored-component rules.
+
+Initial metadata was generated from fresh downloads through the official repositories, reviewed with resolved locks and actual vulnerability reports, then tested with a fresh container build. This is trust-on-first-use over repository TLS, **not independent publisher signature authentication**. Repository compromise at bootstrap remains a limitation. Never regenerate checksums merely to silence a mismatch; investigate the exact artifact, official release and upstream compromise advisories first. Wrapper hashes are independently published by Gradle:
+- [8.14.8 distribution](https://services.gradle.org/distributions/gradle-8.14.8-bin.zip.sha256)
+- [8.14.8 wrapper](https://services.gradle.org/distributions/gradle-8.14.8-wrapper.jar.sha256)
+- [8.14.8 security fixes](https://docs.gradle.org/8.14.8/release-notes.html)
+
+The former Gradle build image bundled vulnerable unused libraries. A JDK-only build stage executes the verified wrapper instead. Existing non-root runtime, read-only filesystem, loopback binding and capability restrictions remain. NGINX 1.28 to 1.30 is a security-motivated stable minor update within major 1, not a config/architecture migration. PostgreSQL major 17 and Java major 21 remain unchanged. Index digests select immutable per-platform manifests; checking that amd64 and arm64 descriptors exist is not executing both platforms. Current vulnerability scan platform is explicitly linux/amd64. Other platform coverage must be recorded separately.
+
+Action release mappings verified against official tag refs and Node24 action metadata:
+- checkout v7.0.1 → `3d3c42e5aac5ba805825da76410c181273ba90b1`
+- setup-node v7.2.0 → `8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce`
+- setup-java v6.3.0 → `d1374f8ac74474200d16ef8ecee22c7ae7a51880`
+
+Hosted Ubuntu 24.04 runners must support those actions' Node24 runtime. Product Node remains 22. Browser binaries and apt packages installed by Playwright are an additional TLS/download/platform trust boundary; npm lock integrity does not attest Chromium or OS packages. No browser signature-verification claim is made. CI PR code can execute arbitrary build scripts, but receives no deployment secrets or persistent checkout credentials. Docker socket access is privileged: only isolated disposable runners and trusted local Docker environments are supported.
+
+## Tool choice
+
+The following is a bounded capability/operational comparison, not a comparative accuracy benchmark. No tool proves reachability or absence of malicious code.
+
+| Candidate | Fit and decision |
+|---|---|
+| [Trivy](https://github.com/aquasecurity/trivy) (Apache-2.0) | Chosen single CLI for Gradle/npm locks, Java archives, image OS packages and CycloneDX. Local vulnerability and Java databases are downloaded; records of DB version/time accompany results. No account or source upload required. |
+| [OSV-Scanner](https://github.com/google/osv-scanner) (Apache-2.0) | Viable lockfile/artifact/image alternative with OSV data and offline capabilities; not installed alongside overlapping Trivy. No claim that it lacks Gradle or container support. |
+| [Grype](https://github.com/anchore/grype), [Syft](https://github.com/anchore/syft) (Apache-2.0) | Viable image/SBOM scanner+generator pair, local databases/offline operation; adds two bootstrap/update surfaces for overlapping current coverage. |
+| [Dependency-Check](https://github.com/dependency-check/DependencyCheck) (Apache-2.0) | JVM SCA alternative; NVD data acquisition/rate limits/cache maintenance and CPE triage add work, without replacing image OS inventory. Not enabled. |
+| [CycloneDX Gradle plugin](https://github.com/CycloneDX/cyclonedx-gradle-plugin) (Apache-2.0) | Build-graph SBOM alternative, not a vulnerability engine. Chosen artifact-derived CycloneDX output avoids an extra Gradle plugin and checks what was actually packaged. |
+| [GitHub Dependency Review](https://docs.github.com/en/code-security/supply-chain-security/understanding-your-software-supply-chain/about-dependency-review) | Useful PR dependency delta gate; private-repository entitlement is not established and paid security features are not activated. Does not replace packaged image scans. |
+
+Trivy uses external registry/database downloads and TLS trust; image pinning is not verification of its publisher signature. No scanner accuracy, air-gap operation or DB authenticity audit was performed. An air gap would require approved offline transfer and freshness checks for scanner, vulnerability DB, Java DB, images and all build inputs; it is not configured. Distribution licenses listed above do not decide the Everstate project license or establish transitive license compliance.
+
+## Execution, evidence and gates
+
+Run from repository root:
+
+```sh
+bash scripts/verify-wrapper.sh
+bash scripts/test-dependency-controls.sh
+python3 scripts/test-supply-chain-policy.py
+(cd tests/browser && npm ci --ignore-scripts)
+bash scripts/test-node-lock.sh
+bash scripts/scan-supply-chain.sh
+```
+
+The dependency negative tests remove a required lock entry and replace a PostgreSQL JAR checksum; both builds must fail for the expected reason. The npm test changes the manifest to a different published Playwright version; npm ci must reject the out-of-sync lock. Policy fixture tests verify fail-closed behavior independently of remote scanner availability.
+
+The audit scans source lockfiles including dev/build dependencies, builds a local server image without pushing it, extracts **that image's** `/app/server.jar`, scans it with Trivy rootfs (plain fs on the JAR directory previously returned no results), produces its CycloneDX SBOM, and scans the saved runtime image plus every external image reference. It requires nonempty package/OS inventory, all source lockfiles, expected runtime libraries and coverage of every BOOT-INF/lib JAR by SBOM name/version. Scanner execution failure, missing results, missing SBOM libraries or changed evidence checksums fail. HIGH/CRITICAL matching is exact by CVE, package, version and scan scope. Medium/low findings remain visible for triage and are not assertions of safety.
+
+Reports are under `server/build/supply-chain/` (ignored generated output). `manifest.json` records source HEAD/dirty state, platform, scanner digest, application JAR SHA-256, packaged library inventory, and hashes of SBOM, image archive and reports. Scanner JSON records DB metadata. CI summary records the manifest; raw files are not uploaded to a third party. Retain the local evidence before cleaning build output. A dirty source manifest must not be represented as verification of the committed HEAD.
+
+This unsigned manifest associates locally observed artifacts and reports, but is neither authenticated provenance nor a verified SLSA level. No bit-for-bit reproducibility, container signature, Sigstore/Cosign identity, GitHub Artifact Attestation or signed release is claimed. A malicious builder could forge all local hashes. Signed hosted provenance and consumer-side verification are release gates needing an approved release/distribution identity and private-repository entitlement review, not a reason to enable write/id-token permissions now.
+
+## Findings and triage
+
+The baseline actually detected vulnerable Boot/Spring, Jackson, Tomcat, JDBC, plugin HTTP Core, AssertJ and Playwright components; minimal compatible patches were selected instead of a Boot major migration. npm's Playwright advisory was fixed in 1.55.1. Scan findings are component matches, not proof of exploit reachability. Test-only/build-only matches are still reviewed because CI executes them.
+
+Container baseline H/C package findings (not unique CVEs): old Gradle build image 22/2; Temurin JRE 0/0; PostgreSQL 39/1; NGINX 1.28 91/8; Ryuk 56/3; Alpine 3.23 7/0. NGINX 1.30 candidate reduces this to 13/0; Temurin JDK is 0/0. PostgreSQL 17 Alpine 3.23 candidate has the same 39/1. Ryuk 0.14 produced empty results, and Alpine 3.25 produced unsupported-OS coverage warnings: neither is accepted as clean or substituted to game the gate. Supported Alpine 3.24 still has 7/0. Remaining findings include OpenSSL/BusyBox/libxml2, PostgreSQL's gosu Go runtime, and Ryuk OS/Go/Docker dependencies. Their exploit reachability and compatible remediated upstream images are not established. No blanket ignore is permitted; TD-09 stays partial and production/release/integration approval is blocked.
+
+Conditional Spring MVC matches require particular XSLT implicit-view or SSE fragment rendering features. [CVE-2026-47884](https://spring.io/security/cve-2026-47884/) and [CVE-2026-47890](https://spring.io/security/cve-2026-47890/) have vendor severities/conditions different from scanner scores; OSS fixes on a different Spring major are not grounds for an unapproved Boot major upgrade. They remain unwaived pending bounded configuration evidence and review. Tomcat cluster-only findings likewise need actual configuration evidence, not assumptions. Exact current findings and gate outcome must accompany each PR HEAD.
+
+## Update and exception procedure
+
+On each intentional dependency/image/action change, check upstream release/advisories and official hashes/tag refs/index descriptors; compare the smallest compatible fixed version, regenerate locks/verification only from reviewed inputs in a fresh cache, inspect diffs, run negative controls and full server/Compose/browser/proxy regression, and rerun all audit scopes. Record platform, DB metadata, HEAD and Codex review. Do not reuse an untrusted PR cache or execute a mutable downloaded script. Manual review is the update mechanism; no bot, schedule or autonomous updater is configured. Digest pins need deliberate refresh when a new security patch appears.
+
+An exception requires an exact identity/scope/version, expiry, notAffected status, linked primary advisory, analysis, compensating control, owner review and recheck trigger. Never accept a vulnerable component simply because alpha is local. Recheck on code/config/dependency change, new advisory evidence or expiry. Unfixed applicable critical issues require maintained upstream remediation or an owner-approved architecture/version decision; do not silently accept risk. Scanner/database outages block the gate, not produce a pass.
+
+References informing the controls: [OWASP supply-chain cheat sheet](https://cheatsheetseries.owasp.org/cheatsheets/Software_Supply_Chain_Security_Cheat_Sheet.html), [OpenSSF Scorecard](https://github.com/ossf/scorecard), [Gradle verification](https://docs.gradle.org/8.14.8/userguide/dependency_verification.html), [GitHub secure Actions](https://docs.github.com/en/actions/reference/security/secure-use), and [SLSA](https://slsa.dev/). Scorecard is a threat/control reference here, not an executed score or certification.

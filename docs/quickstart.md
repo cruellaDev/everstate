@@ -6,7 +6,7 @@ From repository root:
 
     export DATABASE_PASSWORD="$(openssl rand -hex 24)"
     docker compose up -d --wait
-    (cd server && gradle bootRun)
+    (cd server && ./gradlew bootRun)
 
 In another terminal, from repository root, export the same DATABASE_PASSWORD and run:
 
@@ -22,6 +22,6 @@ The compose volume is for local development; independent production failure doma
 For the actual logical restore integration test run:
 
     cd server
-    gradle test --tests everstate.DatabaseRestoreTest
+    ./gradlew test --tests everstate.DatabaseRestoreTest
 
 Quickstart commands have not yet been executed end-to-end.

@@ -1,8 +1,8 @@
-FROM gradle:8.14.3-jdk21 AS build
+FROM eclipse-temurin:21-jdk@sha256:c861c938f5ca89b5f2c22ac53d1dc270a1b029bace4fbccb6aa7966d569656d0 AS build
 WORKDIR /app
-COPY --chown=gradle:gradle . .
-RUN gradle --no-daemon bootJar
-FROM eclipse-temurin:21-jre
+COPY . .
+RUN ./gradlew --no-daemon bootJar
+FROM eclipse-temurin:21-jre@sha256:6685f53f44eb3e4878625c6995e05384066e9d400df2eb18fcc7888740492ec7
 WORKDIR /app
 COPY --from=build /app/build/libs/*.jar /app/server.jar
 USER 10001:10001

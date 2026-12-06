@@ -11,7 +11,7 @@ P0 blocks alpha; P1 resolve before affected feature or alpha; P2 evidence-driven
 | TD-06 | P1 | Verified at PR20 | Same-key/version race tests; rerun cumulative CI |
 | TD-07 | P1 | Open | Cumulative review, independent review, owner approval |
 | TD-08 | P1 | Verified alpha scope at PR51 | 6e4580f: all three CI and Codex Code Review passed; 79 local tests passed. Stable Problem Details/codes and safe filter/MVC/fallback errors; retry and proxy/container limits documented. Repeat cumulative checks on integration candidate |
-| TD-09 | P1 | Open | Lockfiles, dependency audit, image provenance |
+| TD-09 | P1 | Partial | Strict Gradle locking/verification, wrapper hashes, npm lock, SHA/digest pins and actual artifact/image audit implemented; HIGH/CRITICAL findings remain unwaived, coverage/CI evidence required. See docs/architecture/supply-chain.md. Not release/integration-ready |
 | TD-10 | P0 | Partial | Body/parser/auth/network/concurrency verified PR34–37; local key lifecycle verified PR38; local retention/restore policy PR42; PR43 local TLS/rate/timeout proxy CI passed; production exposure remains blocked |
 | TD-11 | P1 | Verified alpha scope at PR50 | 69dfdb2: all three CI and Codex Code Review passed; 64 local tests passed. Shared empty-snapshot resourceType and strict watermark text validation, caller completeness/coordination contract. No server completeness or historical alignment guarantee |
 | TD-12 | P2 | Deferred | Benchmark project lock |
@@ -25,3 +25,5 @@ P0 blocks alpha; P1 resolve before affected feature or alpha; P2 evidence-driven
 | TD-20 | P1 | Verified at PR41 | Independent checkpoint export/comparison and explicit trust limits |
 
 Green CI is not production readiness. Close only with evidence.
+
+Current baseline: 20 items — 14 verified, 2 partial (TD-09/10), 1 open (TD-07), 3 deferred. Supply-chain findings remain under TD-09 rather than inflating the baseline count; applicable critical exposure blocks release and must not be waved through as a P1 documentation task. TD-10 remains P0 and production exposure stays prohibited.

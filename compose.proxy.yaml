@@ -4,7 +4,7 @@ services:
   journal-db:
     ports: !reset []
   proxy:
-    image: nginx:1.28-alpine
+    image: nginx:1.30-alpine@sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3
     ports:
       - "127.0.0.1:8443:8443"
     volumes:
