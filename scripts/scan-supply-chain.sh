@@ -5,6 +5,7 @@ cd "$root"
 platform=${SCAN_PLATFORM:-linux/amd64}
 reports=${SUPPLY_CHAIN_REPORT_DIR:-$root/server/build/supply-chain}
 scanner='aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36'
+cache=${TRIVY_CACHE_DIR:-everstate-trivy-cache}
 mkdir -p "$reports"
 reports=$(cd "$reports" && pwd)
 temporary=$(mktemp -d)
@@ -21,7 +22,7 @@ bash scripts/verify-wrapper.sh
 trivy() {
   docker run --rm --platform "$platform" \
     -e TRIVY_DISABLE_TELEMETRY=true \
-    -v everstate-trivy-cache:/root/.cache/trivy \
+    -v "$cache:/root/.cache/trivy" \
     -v "$root:/source:ro" -v "$reports:/reports" \
     -v "$temporary/artifact:/artifact:ro" \
     "$scanner" "$@"
@@ -34,6 +35,7 @@ trivy fs --no-progress --scanners vuln --include-dev-deps --list-all-pkgs --igno
 docker build --platform "$platform" -t "$image" server
 container=$(docker create --platform "$platform" "$image")
 docker cp "$container:/app/server.jar" "$temporary/artifact/server.jar"
+cp "$temporary/artifact/server.jar" "$reports/server.jar"
 docker rm "$container" >/dev/null
 container=''
 docker image inspect "$image" > "$reports/image-inspect.json"
@@ -44,13 +46,14 @@ trivy rootfs --no-progress --scanners vuln --ignorefile /dev/null \
   --format cyclonedx --output /reports/server.cdx.json /artifact
 trivy image --no-progress --scanners vuln --list-all-pkgs --ignorefile /dev/null \
   --input /reports/runtime-image.tar --format json --output /reports/runtime.json
-python3 - "$root" "$reports/external-images.json" <<'PY'
+python3 - "$root" "$reports/external-images.json" "$scanner" <<'PY'
 import json
 import pathlib
 import re
 import sys
 root = pathlib.Path(sys.argv[1])
 references = set()
+references.add(sys.argv[3])
 for line in (root / 'server/Dockerfile').read_text().splitlines():
     match = re.match(r'\s*FROM\s+(\S+)', line, re.I)
     if match:
@@ -96,7 +99,7 @@ def digest(path):
 references = json.loads((reports / 'external-images.json').read_text())
 scans = [{'scope': scope, 'file': scope + '.json'} for scope in ('source', 'artifact', 'runtime')]
 scans.extend({'scope': 'external:' + reference, 'file': 'external-' + str(index) + '.json'} for index, reference in enumerate(references))
-files = ['server.cdx.json', 'runtime-image.tar', 'image-inspect.json', 'scanner.json', 'external-images.json'] + [scan['file'] for scan in scans]
+files = ['server.jar', 'server.cdx.json', 'runtime-image.tar', 'image-inspect.json', 'scanner.json', 'external-images.json'] + [scan['file'] for scan in scans]
 with zipfile.ZipFile(artifact) as archive:
     inventory = sorted(pathlib.PurePosixPath(name).name for name in archive.namelist() if name.startswith('BOOT-INF/lib/') and name.endswith('.jar'))
 manifest = {

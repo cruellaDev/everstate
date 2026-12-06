@@ -3,7 +3,9 @@ import datetime
 import hashlib
 import json
 import pathlib
+import re
 import sys
+import zipfile
 
 
 def read_json(path):
@@ -16,7 +18,10 @@ def check(reports, exceptions_path):
     errors = []
     if manifest.get('schemaVersion') != 1:
         errors.append('Unsupported evidence manifest')
-    mandatory = {'server.cdx.json', 'runtime-image.tar', 'image-inspect.json', 'scanner.json', 'external-images.json'}
+    artifact_hash = manifest.get('artifactSha256', '')
+    if not re.fullmatch(r'[a-f0-9]{64}', artifact_hash):
+        errors.append('Missing exact artifact SHA-256 subject')
+    mandatory = {'server.jar', 'server.cdx.json', 'runtime-image.tar', 'image-inspect.json', 'scanner.json', 'external-images.json'}
     missing_checksums = mandatory - manifest['sha256'].keys()
     if missing_checksums:
         errors.append('Mandatory evidence absent from checksums: ' + ', '.join(sorted(missing_checksums)))
@@ -31,6 +36,14 @@ def check(reports, exceptions_path):
     if not scanner.get('VulnerabilityDB'):
         errors.append('Missing vulnerability database metadata')
     inventory = manifest['artifactLibraries']
+    actual_artifact_hash = hashlib.sha256((reports / 'server.jar').read_bytes()).hexdigest()
+    if actual_artifact_hash != artifact_hash:
+        errors.append('Artifact subject does not match actual JAR bytes')
+    with zipfile.ZipFile(reports / 'server.jar') as archive:
+        actual_inventory = sorted(pathlib.PurePosixPath(name).name for name in archive.namelist()
+                                  if name.startswith('BOOT-INF/lib/') and name.endswith('.jar'))
+    if sorted(inventory) != actual_inventory:
+        errors.append('Packaged inventory differs from actual JAR')
     sbom = read_json(reports / 'server.cdx.json')
     components = sbom.get('components', [])
     component_jars = {component.get('name', '').split(':')[-1] + '-' + component.get('version', '') + '.jar' for component in components}
@@ -46,7 +59,8 @@ def check(reports, exceptions_path):
     exceptions = read_json(exceptions_path)['exceptions']
     allowed = set()
     for exception in exceptions:
-        fields = ('id', 'package', 'version', 'scope', 'expires', 'status', 'reason')
+        fields = ('id', 'package', 'version', 'scope', 'expires', 'status', 'reason',
+                  'subject', 'advisory', 'evidence', 'reviewer', 'recheck')
         if any(not isinstance(exception.get(field), str) or not exception[field].strip() for field in fields):
             errors.append('Exception requires exact identity, scope, expiry, status and reason')
             continue
@@ -55,6 +69,22 @@ def check(reports, exceptions_path):
             continue
         if datetime.date.fromisoformat(exception['expires']) < today:
             errors.append('Expired exception: ' + exception['id'])
+            continue
+        if datetime.date.fromisoformat(exception['expires']) > today + datetime.timedelta(days=31):
+            errors.append('Exception expiry exceeds 31-day review window: ' + exception['id'])
+            continue
+        if not exception['advisory'].startswith('https://'):
+            errors.append('Exception requires HTTPS advisory: ' + exception['id'])
+            continue
+        scope = exception['scope']
+        subject = 'artifact:sha256:' + artifact_hash
+        if scope.startswith('external:'):
+            subject = 'image:' + scope.rsplit('@', 1)[-1]
+        elif scope not in ('source', 'artifact', 'runtime'):
+            errors.append('Invalid exception scope: ' + scope)
+            continue
+        if exception['subject'] != subject:
+            errors.append('Exception subject does not match artifact/image digest: ' + exception['id'])
             continue
         allowed.add(tuple(exception[field] for field in ('id', 'package', 'version', 'scope')))
     scans = manifest['scans']
@@ -113,6 +143,6 @@ def check(reports, exceptions_path):
 if __name__ == '__main__':
     try:
         check(pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]))
-    except (OSError, ValueError, KeyError, TypeError, IndexError) as error:
+    except (OSError, ValueError, KeyError, TypeError, IndexError, zipfile.BadZipFile) as error:
         print('Supply-chain gate failed: ' + str(error), file=sys.stderr)
         sys.exit(1)

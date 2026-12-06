@@ -37,6 +37,10 @@ dependencies {
     testImplementation("org.testcontainers:junit-jupiter")
 }
 tasks.test { useJUnitPlatform() }
+tasks.withType<AbstractArchiveTask>().configureEach {
+    isPreserveFileTimestamps = false
+    isReproducibleFileOrder = true
+}
 
 tasks.register("resolveLockedDependencies") {
     doLast {

@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 import datetime
 import hashlib
+import io
 import json
 import pathlib
 import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 
 
 class SupplyChainPolicyTest(unittest.TestCase):
@@ -44,6 +46,7 @@ class SupplyChainPolicyTest(unittest.TestCase):
         }
         self.manifest = {
             'schemaVersion': 1,
+            'artifactSha256': 'b' * 64,
             'artifactLibraries': [package['Name'].split(':')[-1] + '-' + package['Version'] + '.jar' for package in self.packages],
             'scans': [
                 {'scope': scope, 'file': scope + '.json'}
@@ -82,17 +85,28 @@ class SupplyChainPolicyTest(unittest.TestCase):
                 self.assert_rejected('Mandatory evidence absent from checksums')
 
     def write_evidence(self):
+        artifact = self.artifact_bytes()
+        (self.reports / 'server.jar').write_bytes(artifact)
+        self.manifest['artifactSha256'] = hashlib.sha256(artifact).hexdigest()
         for name, document in self.documents.items():
             (self.reports / name).write_text(json.dumps(document), encoding='utf-8')
         self.manifest['sha256'] = {
             name: hashlib.sha256((self.reports / name).read_bytes()).hexdigest()
             for name in self.documents
         }
+        self.manifest['sha256']['server.jar'] = self.manifest['artifactSha256']
         self.write_manifest()
         (self.reports / 'exceptions.json').write_text(json.dumps({'exceptions': self.exceptions}), encoding='utf-8')
 
     def write_manifest(self):
         (self.reports / 'manifest.json').write_text(json.dumps(self.manifest), encoding='utf-8')
+
+    def artifact_bytes(self):
+        output = io.BytesIO()
+        with zipfile.ZipFile(output, 'w') as archive:
+            for name in self.manifest['artifactLibraries']:
+                archive.writestr(zipfile.ZipInfo('BOOT-INF/lib/' + name), b'fixture')
+        return output.getvalue()
 
     def run_gate(self):
         return subprocess.run(
@@ -122,7 +136,48 @@ class SupplyChainPolicyTest(unittest.TestCase):
             'expires': (datetime.datetime.now(datetime.timezone.utc).date() + datetime.timedelta(days=30)).isoformat(),
             'status': 'notAffected',
             'reason': 'Synthetic fixture: vulnerable feature is absent and regression-tested.',
+            'subject': 'artifact:sha256:' + hashlib.sha256(self.artifact_bytes()).hexdigest(),
+            'advisory': 'https://example.invalid/advisory/CVE-2026-00001',
+            'evidence': 'Synthetic complete-evidence fixture',
+            'reviewer': 'Synthetic test reviewer, not a real vulnerability decision',
+            'recheck': 'Any fixture or subject change',
         }
+
+    def test_exception_requires_digest_and_review_evidence(self):
+        self.add_finding()
+        for field in ('advisory', 'evidence', 'reviewer', 'recheck'):
+            with self.subTest(field=field):
+                exception = self.exact_exception()
+                del exception[field]
+                self.exceptions = [exception]
+                self.write_evidence()
+                self.assert_rejected('Exception requires exact identity')
+        exception = self.exact_exception()
+        exception['subject'] = 'artifact:sha256:' + 'a' * 64
+        self.exceptions = [exception]
+        self.write_evidence()
+        self.assert_rejected('Exception subject does not match')
+
+    def test_artifact_subject_and_inventory_match_actual_jar(self):
+        self.write_evidence()
+        self.manifest['artifactSha256'] = 'a' * 64
+        self.write_manifest()
+        self.assert_rejected('Artifact subject does not match actual JAR bytes')
+        self.write_evidence()
+        self.manifest['artifactLibraries'] = self.manifest['artifactLibraries'][:-1]
+        self.write_manifest()
+        self.assert_rejected('Packaged inventory differs from actual JAR')
+
+    def test_exception_cannot_be_permanent_or_mitigated(self):
+        exception = self.exact_exception()
+        exception['expires'] = (datetime.datetime.now(datetime.timezone.utc).date() + datetime.timedelta(days=32)).isoformat()
+        self.exceptions = [exception]
+        self.write_evidence()
+        self.assert_rejected('31-day review window')
+        exception['expires'] = self.exact_exception()['expires']
+        exception['status'] = 'mitigated'
+        self.write_evidence()
+        self.assert_rejected('Exception must document notAffected')
 
     def test_complete_clean_evidence_passes(self):
         self.write_evidence()
