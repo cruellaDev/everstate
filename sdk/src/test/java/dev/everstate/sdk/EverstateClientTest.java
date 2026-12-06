@@ -1,6 +1,7 @@
 package dev.everstate.sdk;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
@@ -77,6 +78,70 @@ class EverstateClientTest {
         assertEquals(2, requests.size());
         assertEquals(requests.get(0), requests.get(1));
         assertTrue(requests.getFirst().contains("\"active\":true"));
+    }
+    @Test void binaryPayloadBackingArraysCannotChangeManualRetry() throws Exception {
+        byte[] receipt = {1, 2, 3};
+        ObjectNode payload = new ObjectMapper().createObjectNode().put("receipt", receipt);
+        var request = new Models.AppendRequest("installation", "id", 0, "stable-key", "REGISTERED", payload);
+        try (var client = EverstateClient.builder(uri(), key).build()) {
+            client.append(request);
+            receipt[0] = 9;
+            request.payload().get("receipt").binaryValue()[1] = 8;
+            client.append(request);
+        }
+        assertEquals(requests.get(0), requests.get(1));
+        assertTrue(requests.getFirst().contains("\"receipt\":\"AQID\""));
+    }
+    @Test void pojoPayloadReferencesCannotChangeManualRetry() throws Exception {
+        var receipt = new java.util.ArrayList<>(java.util.List.of("original"));
+        ObjectNode payload = new ObjectMapper().createObjectNode().putPOJO("receipt", receipt);
+        var request = new Models.AppendRequest("installation", "id", 0, "stable-key", "REGISTERED", payload);
+        try (var client = EverstateClient.builder(uri(), key).build()) {
+            client.append(request);
+            receipt.add("mutated");
+            JsonNode exposed = request.payload().get("receipt");
+            if (exposed.isArray()) ((com.fasterxml.jackson.databind.node.ArrayNode) exposed).add("accessor mutation");
+            client.append(request);
+        }
+        assertEquals(requests.get(0), requests.get(1));
+        assertTrue(requests.getFirst().contains("\"receipt\":[\"original\"]"));
+    }
+    @Test void customTreeCopyImplementationCannotChangeManualRetry() throws Exception {
+        class RetainingObjectNode extends ObjectNode {
+            RetainingObjectNode() { super(com.fasterxml.jackson.databind.node.JsonNodeFactory.instance); }
+            @Override public ObjectNode deepCopy() { return this; }
+        }
+        var payload = new RetainingObjectNode();
+        payload.put("active", true);
+        var request = new Models.AppendRequest("installation", "id", 0, "stable-key", "REGISTERED", payload);
+        try (var client = EverstateClient.builder(uri(), key).build()) {
+            client.append(request);
+            payload.put("active", false);
+            ((ObjectNode) request.payload()).put("active", false);
+            client.append(request);
+        }
+        assertEquals(requests.get(0), requests.get(1));
+    }
+    @Test void frozenJsonRetainsArbitraryPrecisionNumbers() throws Exception {
+        var decimal = new java.math.BigDecimal("12345678901234567890.1234567890123456789");
+        var integer = new java.math.BigInteger("1234567890123456789012345678901234567890");
+        ObjectNode payload = new ObjectMapper().createObjectNode().put("decimal", decimal).put("integer", integer);
+        var request = new Models.AppendRequest("installation", "id", 0, "stable-key", "REGISTERED", payload);
+        assertEquals(0, decimal.compareTo(request.payload().get("decimal").decimalValue()));
+        assertEquals(integer, request.payload().get("integer").bigIntegerValue());
+        try (var client = EverstateClient.builder(uri(), key).build()) { client.append(request); }
+        assertTrue(requests.getFirst().contains(decimal.toPlainString()));
+        assertTrue(requests.getFirst().contains(integer.toString()));
+    }
+    @Test void unsupportedPayloadSerializationNeverExposesOriginalFailure() {
+        ObjectNode payload = new ObjectMapper().createObjectNode().putPOJO("receipt", new Object() {
+            public String getValue() { throw new IllegalStateException(key); }
+        });
+        var failure = assertThrows(IllegalArgumentException.class,
+            () -> new Models.AppendRequest("installation", "id", 0, "stable-key", "REGISTERED", payload));
+        assertEquals("Payload cannot be represented as JSON", failure.getMessage());
+        assertNull(failure.getCause());
+        assertFalse(failure.toString().contains(key));
     }
     @Test void futureCodeAndRetryAfterPreservedWithoutBodyLeak() throws Exception {
         status = 429;
