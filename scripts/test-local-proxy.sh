@@ -13,6 +13,10 @@ for i in $(seq 1 60); do
 done
 [[ "$ready" == true ]] || fail readiness
 echo "TLS readiness passed"
+for health_path in '/health/live' '/health/ready' '/health;probe/live' '/health%3bprobe/ready' '/%68ealth/live' '/health%2flive' '//health/live'; do
+  [[ "$(request --path-as-is "$base$health_path")" == 404 ]] || fail health-endpoint-exposure
+done
+echo "Health endpoint proxy isolation passed"
 for service in server journal-db; do
   id=$("${compose[@]}" ps -q "$service")
   [[ -n "$id" ]] || fail "missing $service"
