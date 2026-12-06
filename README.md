@@ -1,7 +1,35 @@
-# everstate
-Your state survives.
+# Everstate — Your state survives.
 
-Unreleased, self-hosted Alpha. Main integration, public release and production exposure remain blocked by the documented security/review gates.
+**Preserve. Verify. Recover.**
+
+Everstate is an infrastructure project for preserving critical application state, verifying its integrity, and supporting safe recovery across system failures and database restores.
+
+From software installations and agent registrations to licenses, payments, and distributed executions, Everstate aims to maintain trustworthy application state beyond the boundaries of primary databases. Important state matters during normal operation as well as after an incident.
+
+## Product direction
+
+| Concept | Role |
+| --- | --- |
+| Application State Continuity | Product philosophy, not an established industry standard or official category claim |
+| Application State Recovery | Initial core use case |
+| Post-Restore Reconciliation | Initial core capability |
+| Authoritative State Registry | Long-term direction, not an implemented authority or identity system |
+
+Installed agents and software registrations remain representative initial use cases. See the [product vision](docs/product/vision.md) and [state trust boundaries](docs/product/state-trust-boundaries.md).
+
+## Current implementation and limits
+
+The unreleased, self-hosted Alpha implementation exists on stacked development branches; it is not a shipped release or a claim that main is integrated. It includes a project-scoped journal/API-key boundary, versioned idempotent appends, history, digest-chain integrity checks, per-resource checkpoint export/comparison, reconciliation/review reports, dashboard, Java/Kotlin SDK, local recovery examples and bounded health checks.
+
+An independent journal can preserve submitted registration, change and revocation events, support routine integrity checks and compare observed state on demand. Production failure/restore independence requires an appropriate deployment; a local Compose demo does not establish it. Delivery gaps and snapshot completeness remain caller responsibilities. Hash-chain verification does not establish agent identity, state authority, every missing event, or external-action success. Reports support review, not automatic repair or external side-effect replay.
+
+Trusted registrants, enforced authority/transition policies, agent public-key/certificate lifecycle and attestation integrations are future design areas, not current features. The generic resource API and examples are not turnkey security-agent, IoT, licensing or payment integrations.
+
+## Availability and production readiness
+
+The repository is currently **private**. Everstate aims for an open-source public release, but license selection and owner approval for publication are pending; it is not an already-public open-source product. Supply-chain findings and incomplete independent security review keep Alpha release/production gates blocked. Main integration, public release and production exposure require the existing approvals; functional CI does not replace them.
+
+## Start here
 
 - [Java/Kotlin SDK recovery quickstart](docs/developer/sdk-quickstart.md)
 - [SDK API and retry safety](docs/architecture/jvm-sdk.md)

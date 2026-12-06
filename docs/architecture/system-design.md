@@ -1,9 +1,15 @@
-# Initial architecture (proposal)
+# System design and trust boundaries
 
 Customer application -> Recovery API -> independent PostgreSQL journal.
 Customer state snapshot + journal projection -> reconciliation engine -> reviewable recovery plan.
 
-Use Kotlin/Spring Boot, PostgreSQL, Flyway, REST/OpenAPI and Docker Compose as initial candidates. Modular monolith. No blockchain, Kafka, Redis or Kubernetes for MVP. Final dependency versions must be verified before implementation.
+The current Alpha uses Kotlin/Spring Boot, PostgreSQL, Flyway, REST and Docker Compose in a modular monolith. No blockchain, Kafka, Redis or Kubernetes is required for MVP. Dependency versions and changes remain subject to the existing verification/release process; this product-direction clarification changes no implementation or dependency.
+
+## Product framing
+
+Application State Continuity is the product philosophy, not a standards/category claim or an unconditional operational guarantee. Application State Recovery is the initial use case and Post-Restore Reconciliation its initial capability. Preserve. Verify. Recover. also describes routine journal preservation, history/integrity/checkpoint verification and on-demand observed-state comparison; the architecture is not limited to running after a restore.
+
+An Authoritative State Registry is a future extension, not the meaning of today's journal. Record integrity, authority selection, genuine resource identity, complete state capture and continuity are separate questions. Existing API-key tenant isolation does not establish agent authenticity or authority over every recorded business fact. Hash chains do not prove identity, external success or completeness. See [state trust boundaries](../product/state-trust-boundaries.md) for the proposed long-term boundary; it does not alter current APIs, schema or modules.
 
 ## Invariants
 - Journal and customer database must have independent failure domains in production.
@@ -17,6 +23,9 @@ Use Kotlin/Spring Boot, PostgreSQL, Flyway, REST/OpenAPI and Docker Compose as i
 - Recovery plans must distinguish missing, stale, conflicting, revoked and unknown states; never automatically resurrect revoked identities.
 - Recovery must respect intentional rollback and deletion policies.
 - Protect payloads and secrets; minimize stored data and define retention before production.
+- An integrity-valid record is not automatically an authoritative or authentic claim.
+- Caller-declared completeness/coordination and opaque watermarks are not server proof that every required event was captured.
+- mTLS, Proof of Possession, attestation and trusted registration/transition policies require separate security design, not inference from a hash chain.
 
 ## First demo
 Create a backup of a synthetic customer DB, record additional registrations and execution outcomes, restore the backup, compare with the independent journal, and export a dry-run recovery plan. Include a revoked identity and an unknown execution outcome.

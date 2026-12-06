@@ -1,6 +1,6 @@
 # Everstate roadmap
 
-Self-hosted first; open-source release after a usable, reviewed alpha. Milestones are quality gates, not dates.
+Self-hosted first; open-source release after a usable, reviewed alpha. The repository is private and license/publication approvals are pending. Milestones are quality gates, not dates.
 
 | Version | Theme | Scope |
 | --- | --- | --- |
@@ -12,6 +12,12 @@ Self-hosted first; open-source release after a usable, reviewed alpha. Milestone
 
 Baseline correctness and security are required from v0.1. Kubernetes is optional. Separate recovery and customer failure domains. Installation and execution first; license, payment and custom integrations follow evidence of need. No automatic external replay.
 Public release requires owner approval, IP review, license selection and security review.
+
+## Product philosophy and unscheduled direction
+
+Application State Continuity is the overarching philosophy: **Preserve. Verify. Recover.** during normal operation and across failures/restores. This is product framing, not an established category/standard claim. Application State Recovery remains the initial core use case and Post-Restore Reconciliation the initial core capability. Installed agents/software and execution remain the first examples; the v0.1 table and all existing milestones are unchanged.
+
+Authoritative State Registry is a long-term capability, with no implementation version or schedule assigned here. Trusted registrants, registration/revocation and transition policies, public-key/certificate lifecycle, canonical queries and external identity/optional attestation integration need separate design and approval. Journal/Integrity are foundations, not proof these functions exist. See [vision](docs/product/vision.md) and [trust boundaries](docs/product/state-trust-boundaries.md). This direction adds no v0.1 feature, infrastructure or authorization obligation.
 
 ## Two-track alpha development
 
