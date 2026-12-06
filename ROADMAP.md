@@ -21,10 +21,10 @@ Authoritative State Registry is a long-term capability, with no implementation v
 
 ## Two-track alpha development
 
-Track A investigates security/release readiness while Track B builds adoption features from the same PR54 baseline. This permits development, not weaker gates or residual-risk acceptance. Track A's policy ADR and Spring major-version strategy remain proposals requiring owner approval; no executable policy or major version changes are inferred.
+Track A investigates security/release readiness while Track B builds adoption features from the same PR54 baseline. This permits development, not weaker gates or residual-risk acceptance. Track A's policy ADR remains pending owner approval with no executable policy relaxation. The2026-12-07 approval explicitly permits actual supported Boot4 migration, implemented separately with old-data/API compatibility checks; Java21/PostgreSQL17 and v0.1 scope remain unchanged.
 
 Track B prioritizes a Spring-independent Java 21 SDK, executable Java/Kotlin installation and execution recovery examples, then bounded baseline health. SDK and health are separate stacked review units. Advanced probes/metrics/Helm stay v0.2. Outbox, CDC and Kafka integration remain design-only, not new required infrastructure.
 
 Rank additions by integration code eliminated, application changes, setup time, extra infrastructure, outage impact, interoperability and recovery-decision value. Start the recovery-pattern documentation with guarantees, preconditions, failure matrix, uncertainty and reproducible evidence. A ten-minute first experience is a target, not a measured guarantee. See [SDK architecture](docs/architecture/jvm-sdk.md), [SDK quickstart](docs/developer/sdk-quickstart.md) and [integration patterns](docs/architecture/integration-patterns.md).
 
-Every latest feature HEAD needs functional and applicable SDK checks, exact artifact/dependency evidence and review. A green feature suite never overrides a red supply-chain gate. Final cumulative integration/review, main merge, release, publication and deployment remain separate, unapproved gates.
+Every latest feature HEAD needs functional and applicable SDK checks, exact artifact/dependency evidence and review. A green feature suite never overrides a red supply-chain gate. Cumulative integration/review and a main-targeting draft are now authorized preparation, not fulfilled gates. Main merge, release, publication and deployment remain separately unapproved.

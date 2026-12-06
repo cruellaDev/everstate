@@ -1,6 +1,6 @@
 # Two-track development and integration protocol
 
-Approved development direction: Track A security/release preparation and Track B adoption/SDK/health/examples may proceed concurrently. Release criteria, risk acceptance and major-version approval are unchanged. Product target remains Application State Recovery and Post-Restore Reconciliation, not automatic side-effect replay or merely a journal API.
+Approved development direction: Track A security/release preparation and Track B adoption/SDK/health/examples may proceed concurrently. Release criteria and risk acceptance are unchanged. The2026-12-07 approval additionally authorizes supported Boot4 implementation, TD-07 second review and a cumulative main-targeting draft, not main merge. Application State Continuity remains the philosophy; Application State Recovery/Post-Restore Reconciliation are the initial use case/capability, not automatic side-effect replay or merely a journal API.
 
 ## Branch structure
 
@@ -9,7 +9,7 @@ Common immutable baseline: PR54 `8f2617e257e703f653051ca48f91acc0031990f5`, bran
 - Track A: `docs/two-track-security-strategy`, initially based on that exact baseline, contains policy/support/CVE review only. No executable policy weakening or dependency-major change.
 - Track B: `feat/jvm-sdk`, a sibling SDK feature branch from the same exact baseline, not based on Track A's proposed ADR. Further health/examples PRs may stack on the verified SDK head. Record their actual branch/base/SHA in each PR, not guessed PR numbers here.
 - Existing stacked PRs remain open/unmerged. Never rewrite them or force-push. Advance a branch with ordinary commits only. If one track needs another's change, use a reviewed integration candidate/explicit merge commit, retaining ancestry and rerunning evidence; do not silently import an unapproved policy decision.
-- Final integration candidate includes both tracks and all selected follow-up fixes; it is not main, TD-07 completion or release approval. No integration merge is authorized by this development task.
+- Final integration candidate includes both tracks and all selected follow-up fixes; it is not main, TD-07 completion or release approval. Ordinary feature integration merges preserving history are authorized for the review candidate; main merge remains prohibited.
 
 ## Shared-file ownership and change control
 
