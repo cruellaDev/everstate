@@ -18,6 +18,8 @@ class Integrity(private val jdbc: JdbcTemplate) {
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ, timeout = 30)
     fun verify(project: UUID, type: String, id: String): IntegrityResult {
         requireInput(type.length in 1..256 && id.length in 1..256)
+        JournalInput.text(type)
+        JournalInput.text(id)
         val head = jdbc.query("""SELECT version FROM resource_heads
             WHERE project_id=? AND resource_type=? AND resource_id=?""",
             { rs, _ -> rs.getLong(1) }, project, type, id).singleOrNull()

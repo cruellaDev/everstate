@@ -63,6 +63,8 @@ The integrity endpoint's VALID, NOT_FOUND, INVALID, LIMIT_EXCEEDED and UNVERIFIE
 
 ## Boundary and verification limits
 
+TD-10 follow-up: application ProblemDetail serialization omits `instance` rather than reflecting a resource path into client logs. Clients must not depend on that optional RFC field. Fixed code/type/detail remain authoritative; identifiers, query strings and exception messages do not belong in problem metadata. See docs/reviews/2026-12-06-alpha-security-boundary.md for cumulative evidence and outcome limits.
+
 Servlet connector request-line/header parsing, TLS failures, errors before filters, client disconnects and already committed responses cannot be guaranteed to carry a complete problem body or application security headers. `/error` normalizes only dispatches that actually reach the application. Deployment configuration must not interpret this contract as coverage for all container or network failures.
 
 The optional local NGINX proxy forwards application problem responses unchanged. Its own body limit (413), per-IP rate/concurrency limit (429), inactivity timeout and upstream failures use native responses, commonly HTML, without guaranteed machine code, Retry-After or application security headers. Proxy 502/504 and transport failures can have unknown upstream commit outcome. The smoke test distinguishes a forwarded application 401/problem JSON from native proxy 413/HTML, and retains the burst 429 check. Clients must inspect status and content type before attempting problem decoding. NGINX limits are not distributed quotas or production readiness guarantees.

@@ -31,6 +31,8 @@ class JournalApi(private val journal: Journal, private val jdbc: JdbcTemplate,
                 @RequestParam(defaultValue = "100") limit: Int): List<HistoryEntry> {
         val project = project(authenticatedProject)
         requireInput(type.length in 1..256 && id.length in 1..256 && afterVersion >= 0 && limit in 1..100)
+        JournalInput.text(type)
+        JournalInput.text(id)
         return jdbc.query("""SELECT id, version, operation, payload::text, recorded_at
             FROM journal_entries WHERE project_id = ? AND resource_type = ? AND resource_id = ?
             AND version > ? ORDER BY version LIMIT ?""",

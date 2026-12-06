@@ -76,6 +76,17 @@ class ApiErrorsTest {
         assertNotNull(response.getHeader("Content-Security-Policy"))
         assertFalse(payload.has("exception"))
         assertFalse(payload.has("trace"))
+        assertFalse(payload.has("instance"))
+    }
+
+    @Test fun errorSerializationDoesNotReflectResourcePathsOrQuerySecrets() {
+        val token = credential().token
+        val result = mvc.perform(get("/v1/journal/installation/private-resource-identifier")
+            .header("Authorization", "Bearer $token")
+            .param("limit", "private-query-value")).andReturn()
+        problem(result, 400, "INVALID_REQUEST")
+        assertFalse(result.response.contentAsString.contains("private-resource-identifier"))
+        assertFalse(result.response.contentAsString.contains("private-query-value"))
     }
 
     @Test fun authenticationFailuresHaveIndistinguishableProblems() {
