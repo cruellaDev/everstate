@@ -1,0 +1,44 @@
+# ADR 0002: Risk-based supply-chain review (draft)
+
+Status: **DRAFT — NOT APPROVED; NOT AN EXECUTABLE POLICY CHANGE**. Date: 2026-12-06.
+
+The owner approved concurrent development, not relaxed security gates or residual-risk acceptance. The existing fail-closed HIGH/CRITICAL gate, exact-subject exceptions, expiry and evidence checks remain unchanged. This ADR does not authorize a merge, deployment, release or paid service.
+
+## Context and trust boundaries
+
+| Environment | Protected assets and actual boundary | Investigation required before a decision |
+|---|---|---|
+| Application runtime | Tenant/API data, journal integrity; authenticated HTTP is still attacker input; restricted JDBC role, no Docker socket | Route/parser reachability, cross-tenant and integrity impact, runtime profiles, secrets and effective privileges |
+| PostgreSQL | Persistent journal and credentials; Compose publishes loopback, server reaches the internal network; image startup/helper binaries also matter | SQL/TLS/XML/locale entry points, startup privileges, extensions, vendor backports and restore/collation compatibility |
+| NGINX | Optional loopback TLS boundary; certificate/key mounts and forwarded requests | TLS/HTTP configuration, included modules, malformed unauthenticated inputs, certificate handling and filesystem access |
+| Build | Source, dependency metadata and produced artifacts; network downloads and execution of build plugins | Untrusted PR/build-script execution, credential isolation, checksum bootstrap trust, cache poisoning and artifact substitution |
+| Test | CI runner and Docker host; Ryuk receives Docker-socket authority; test data should be synthetic | Actual cleanup/daemon API call paths, helper executables, socket access, trusted versus fork PR context, no secret-bearing workloads |
+| Scanner | Source/artifacts/reports and the correctness of the release gate; remote registry/DB inputs | Read-only source mounts, writable output/cache, vulnerable parsers, DB provenance/freshness, unsupported packed binaries and missing inventory |
+
+Loopback, non-root, ephemeral CI and synthetic data can reduce exposure but do not prove non-applicability. A test or scanner compromise can modify artifacts or escape into a privileged host. None of these environments is automatically exempt. Model both direct and transitive attacker-controlled inputs and the blast radius outside the container.
+
+## Alternatives
+
+| Policy | Security properties | Operating and maintenance cost | Fit for a small OSS project |
+|---|---|---|---|
+| 1. Existing all-scope HIGH/CRITICAL block | Simple fail-closed floor; severity alone can overstate reachability; lower-severity exploited defects still require review | Low policy complexity, potentially long waits for upstream images and duplicated findings | Clear and auditable current default; may stall releases, but need not stall isolated feature development |
+| 2. Environment-risk block | Separates data-plane exposure from privileged build/test paths; unsafe if “test-only” becomes a free pass | Medium: maintain network/privilege/secret profiles and re-evaluate configuration changes | Useful prioritization; insufficient as the only gate |
+| 3. Applicability/exploitation block | Closest to actual conditions if evidence is complete; absence-of-proof and incomplete analyzer results are serious risks | High: per-package, architecture, configuration and call-path evidence; skilled reviewers and repeated invalidation | Targeted exceptions scale better than attempting to prove every dependency unreachable |
+| 4. Hybrid | Keep fail-closed detection/evidence floor; add environment priorities and narrowly evidenced applicability review; explicit owner decisions for affected residual risk | Medium/high: standardized records and expiry reduce repetitive triage but require ongoing ownership | Recommended **for approval discussion**, not activated; reuse existing controls before adding services |
+
+## Proposed hybrid review criteria — pending approval
+
+1. Always fail on scanner execution, missing coverage, unverifiable subject/SBOM/manifest, stale required evidence or expired exceptions. An empty result for unsupported UPX is not clean. Do not replace these failures with severity reclassification.
+2. Start investigations with reachable runtime/DB/proxy compromise, known exploitation, privileged Docker-host paths and available official fixes. Include lower-severity vendor advisories if their actual impact warrants it. Record CVSS source differences rather than overwriting vendor or scanner evidence.
+3. Preserve statuses separately: AFFECTED, NOT_AFFECTED, FIXED, MITIGATED, UNDER_INVESTIGATION and WAITING_FOR_UPSTREAM_EVIDENCE. MITIGATED still means affected; waiting is not an exception. New statuses here are a proposed review vocabulary, not changes to the executable exception schema.
+4. NOT_AFFECTED requires the official advisory and concrete missing precondition, exact package/version and subject digest, relevant platform/configuration, reproducible evidence, reviewer, expiry and invalidation triggers. Package presence alone does not prove exploitation; lack of an observed exploit does not prove non-applicability.
+5. Accept an upstream fix only after source/version/backport evidence, locked/verified dependency update and fresh artifact/image tests and scans. A reported fixedVersion is a lead, not proof the pinned image incorporates it.
+6. CISA KEV or high EPSS increases investigation urgency. Low EPSS, no KEV entry or unavailable data never automatically clears a critical finding. Record retrieval date and actual score date independently.
+7. An affected HIGH/CRITICAL finding or unresolved applicability continues blocking release under today's policy. Any proposed temporary risk acceptance needs separate explicit owner approval, bounded compensating controls, owner and expiry, and a reviewed implementation PR. No approval is inferred from accepting this document for discussion.
+8. Re-evaluate on changes to artifact, dependencies, Docker image, architecture, controller/view/stream mapping, runtime profile, network exposure, privilege, scanner coverage or advisory information. Re-review current Spring exceptions on any such relevant change, even if a JAR hash happens to remain equal.
+
+## Decision and consequences
+
+No policy is changed in this PR. Keep TD-09/TD-10 partial and Production Exposure blocked. Candidate ADR approval and permission for any later implementation are separate decisions. The present 51 UNDER_INVESTIGATION CVEs retain their status. Track B may proceed with isolated, non-release development and must not suppress existing or newly introduced findings.
+
+Supporting evidence: [CVE priorities](../reviews/two-track-cve-priorities.md), [Spring strategy](../reviews/spring-boot-support-strategy.md), [branch and review protocol](../development/two-track-strategy.md), and the existing [supply-chain contract](../architecture/supply-chain.md).
