@@ -117,13 +117,8 @@ sdk_libraries = [{'file': 'sdk-artifact/' + name, 'sha256': digest(reports / 'sd
                  for name in sdk_inventory['runtimeLibraries']]
 sdk_hash = digest(reports / sdk_jar)
 sdk_sbom_path = reports / 'sdk.cdx.json'
-sdk_sbom = json.loads(sdk_sbom_path.read_text())
-sdk_sbom.setdefault('metadata', {}).setdefault('component', {}).update({
-    'type': 'library', 'group': 'dev.everstate', 'name': 'everstate-sdk',
-    'version': sdk_inventory['version'], 'hashes': [{'alg': 'SHA-256', 'content': sdk_hash}],
-    'properties': [{'name': 'everstate:evidence', 'value': 'Packaged thin SDK JAR identity; not source vulnerability analysis'}],
-})
-sdk_sbom_path.write_text(json.dumps(sdk_sbom, indent=2) + '\n')
+subprocess.run([sys.executable, str(root / 'scripts/bind-sdk-sbom.py'), str(sdk_sbom_path),
+                sdk_inventory['version'], sdk_hash], check=True)
 files = ['server.jar', 'server.cdx.json', 'runtime-image.tar', 'image-inspect.json', 'scanner.json', 'external-images.json',
          'sdk-runtime-libraries.json', 'sdk.cdx.json', sdk_jar] + [entry['file'] for entry in sdk_libraries] + [scan['file'] for scan in scans]
 with zipfile.ZipFile(artifact) as archive:
