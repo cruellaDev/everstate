@@ -1,13 +1,26 @@
 package dev.everstate.sdk;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
 public final class Models {
+    private static final ObjectMapper PAYLOAD_MAPPER = new ObjectMapper()
+        .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+        .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
     private Models() {}
+
+    private static JsonNode frozenPayload(JsonNode value) {
+        try {
+            return Objects.requireNonNull(PAYLOAD_MAPPER.readTree(PAYLOAD_MAPPER.writeValueAsBytes(Objects.requireNonNull(value))));
+        } catch (Exception invalid) {
+            throw new IllegalArgumentException("Payload cannot be represented as JSON");
+        }
+    }
 
     public record AppendRequest(String resourceType, String resourceId, long expectedVersion,
                                 String idempotencyKey, String operation, JsonNode payload) {
@@ -16,9 +29,10 @@ public final class Models {
             Objects.requireNonNull(resourceId);
             Objects.requireNonNull(idempotencyKey);
             Objects.requireNonNull(operation);
-            if (expectedVersion < 0 || expectedVersion == Long.MAX_VALUE || payload == null || !payload.isObject())
+            if (expectedVersion < 0 || expectedVersion == Long.MAX_VALUE || payload == null)
                 throw new IllegalArgumentException("Invalid append request");
-            payload = payload.deepCopy();
+            payload = frozenPayload(payload);
+            if (!payload.isObject()) throw new IllegalArgumentException("Invalid append request");
         }
         @Override public JsonNode payload() { return payload.deepCopy(); }
     }
@@ -30,7 +44,7 @@ public final class Models {
             Objects.requireNonNull(id);
             Objects.requireNonNull(operation);
             Objects.requireNonNull(recordedAt);
-            payload = Objects.requireNonNull(payload).deepCopy();
+            payload = frozenPayload(payload);
             if (version < 1) throw new IllegalArgumentException("Invalid history entry");
         }
         @Override public JsonNode payload() { return payload.deepCopy(); }
@@ -39,7 +53,7 @@ public final class Models {
         public IntegrityResult { Objects.requireNonNull(status); }
     }
     public record SnapshotResource(String resourceId, long version, JsonNode payload) {
-        public SnapshotResource { payload = Objects.requireNonNull(payload).deepCopy(); }
+        public SnapshotResource { payload = frozenPayload(payload); }
         @Override public JsonNode payload() { return payload.deepCopy(); }
     }
     public record SnapshotContext(String completeness, String consistency, String watermark) {
