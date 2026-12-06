@@ -1,6 +1,50 @@
 # Spring Boot support strategy
 
-Research date: 2026-12-06. This is a compatibility assessment, **not an executed migration or an approval to change a major version**. Current product remains Boot 3.5.16, Framework 6.2.19, Java 21, Kotlin 2.1.21, Gradle 8.14.8 and Jackson 2.21.7 with explicit Tomcat 10.1.62/PostgreSQL JDBC 42.7.12 overrides.
+Initial assessment: 2026-12-06, PR55. Subsequent owner approval now permits **actual Boot4.x migration and cumulative integration preparation**, but not main merge, risk acceptance or supply-chain policy relaxation. The implementation is a separate branch/lane; this report does not claim its tests have run. The historical assessment below describes the Boot3.5.16/Framework6.2.19 baseline, Java21/Kotlin2.1.21/Gradle8.14.8/Jackson2.21.7, with Tomcat10.1.62 and PostgreSQL JDBC42.7.12 overrides.
+
+## Fresh target selection after approval
+
+Official upstream evidence was retrieved again rather than assuming the earlier report's future-version claims. Maven Central [metadata](https://repo.maven.apache.org/maven2/org/springframework/boot/spring-boot-dependencies/maven-metadata.xml) returned latest/release4.2.0, lastUpdated20261119183502; all three concrete BOM URLs below returned actual POMs, not a search result or preview. The [official4.2 release announcement](https://spring.io/blog/2026/11/19/spring-boot-4-2-0-available-now/) confirms a stable Maven Central release on November19. No SNAPSHOT/M/RC is selected.
+
+The [official Spring generation API](https://api.spring.io/projects/spring-boot/generations), fetched successfully by bounded HTTPS retrieval, reports these OSS maintenance windows and latest public patches:
+
+| Line | Actual public patch | OSS support end | Support result on2026-12-06/07 |
+|---|---|---|---|
+|3.5|3.5.16|2026-06-30|Ended; extended commercial support is separate and not enabled|
+|4.0|4.0.10|2026-12-31|Still supported, but imminent end makes a poor new public-release baseline|
+|4.1|4.1.3|2027-07-31|Supported, viable fallback if a concrete4.2 incompatibility is established|
+|4.2|4.2.0|2027-12-31|Selected migration target: supported public patch line, longer maintenance runway without changing Java21/PostgreSQL17|
+
+The API's generation initialReleaseDate for4.2 is November30 while the release announcement/Maven artifact establishes November19 availability. Do not flatten those distinct upstream date fields into an invented release date. Support end dates above are the API's explicit ossSupportEndDate values, not a guessed application of a generic support rule. The previous missing-authoritative-date-table limitation is resolved by this actual API retrieval.
+
+### Concrete managed versions
+
+Parsed actual Maven Central BOM properties; these are defaults to verify in resolved locks, not proof the application already runs them:
+
+| Component | [4.0.10 BOM](https://repo.maven.apache.org/maven2/org/springframework/boot/spring-boot-dependencies/4.0.10/spring-boot-dependencies-4.0.10.pom) | [4.1.3 BOM](https://repo.maven.apache.org/maven2/org/springframework/boot/spring-boot-dependencies/4.1.3/spring-boot-dependencies-4.1.3.pom) | [4.2.0 BOM](https://repo.maven.apache.org/maven2/org/springframework/boot/spring-boot-dependencies/4.2.0/spring-boot-dependencies-4.2.0.pom) |
+|---|---|---|---|
+|Framework|7.0.11|7.0.11|7.1.0|
+|Kotlin|2.2.21|2.3.21|2.4.21|
+|Jackson3 / Jackson2 bridge|3.1.8 /2.21.8|3.1.8 /2.21.8|3.1.8 /2.21.8|
+|Tomcat|11.0.27|11.0.27|11.0.27|
+|Flyway|11.14.1|12.4.0|12.11.0|
+|PostgreSQL JDBC|42.7.14|42.7.14|42.7.14|
+|Testcontainers|2.0.5|2.0.5|2.0.5|
+|JUnit Jupiter|6.0.3|6.0.3|6.1.3|
+
+[4.2 system requirements](https://docs.spring.io/spring-boot/system-requirements.html) accept Java21 and Gradle8.14.8; retain both. [Kotlin requirements](https://docs.spring.io/spring-boot/reference/features/kotlin.html) require2.2+; use the selected compatible compiler/plugin/BOM combination and verify resolution rather than dragging the SDK onto a server compiler version. The selected BOM does require major Flyway/Testcontainers/JUnit transitions relative to the old baseline: these are part of the supported Boot combination, not unrelated feature additions. Actual PostgreSQL17 migration-history, permission, restore and test-container cleanup execution must establish compatibility.
+
+### Jackson and modular APIs
+
+The [official JSON guide](https://docs.spring.io/spring-boot/reference/features/json.html) makes Jackson3 the default. Jackson2 compatibility still exists but is deprecated and scheduled for a future4.x removal; no precise removal version is promised. Choose a real server Jackson3.1.8 migration, not a permanent dual-mapper bridge. The SDK's independently consumed Jackson2 types may remain unchanged; wire compatibility must be tested, not forced to share a major.
+
+Confirmed official APIs: `org.springframework.boot.jackson.autoconfigure.JsonMapperBuilderCustomizer`, builder `withConfigOverride(ProblemDetail.class, handler)` for ignoring instance; `org.springframework.boot.jackson.autoconfigure.JsonFactoryBuilderCustomizer` for stream constraints; `tools.jackson.core.StreamReadFeature.STRICT_DUPLICATE_DETECTION`; `tools.jackson.databind.cfg.EnumFeature.FAIL_ON_NUMBERS_FOR_ENUMS` (moved from DeserializationFeature). Jackson annotations remain under `com.fasterxml.jackson.annotation`. Factory/mapper immutability means do not mutate an already constructed mapper/factory as in Jackson2. Spring's `org.springframework.http.converter.json.ProblemDetailJacksonMixin` remains responsible for flattened extension properties; preserve that behavior when suppressing instance. These API facts were checked against [Boot customizer documentation](https://docs.spring.io/spring-boot/api/java/org/springframework/boot/jackson/autoconfigure/JsonMapperBuilderCustomizer.html), [factory customizer](https://docs.spring.io/spring-boot/api/java/org/springframework/boot/jackson/autoconfigure/JsonFactoryBuilderCustomizer.html), [FasterXML builder source](https://raw.githubusercontent.com/FasterXML/jackson-databind/3.1/src/main/java/tools/jackson/databind/cfg/MapperBuilder.java), [enum source](https://raw.githubusercontent.com/FasterXML/jackson-databind/3.1/src/main/java/tools/jackson/databind/cfg/EnumFeature.java) and [Spring7.1 mixin source](https://raw.githubusercontent.com/spring-projects/spring-framework/v7.1.0/spring-web/src/main/java/org/springframework/http/converter/json/ProblemDetailJacksonMixin.java); actual compilation/tests remain separate evidence.
+
+[Boot4 modular migration instructions](https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-4.0-Migration-Guide) require matching webmvc/JDBC/Flyway and corresponding test starters, not merely third-party libraries. MockMvc's annotation is `org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc`; Boot test HTTP classes also move to technology modules. [4.2 release notes](https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-4.2-Release-Notes) additionally change forwarded-header configuration and deprecate TestRestTemplate support. Existing proxy/header trust and filter tests must be rerun; deprecation is not removal and does not justify an unrelated HTTP-client redesign.
+
+Selection reasons beyond recency: explicit OSS patch window, supported Java21/Gradle8.14 baseline, coherent upstream BOM, and avoiding a second near-term migration before first public release. Extra4.2 nullability/JSON/Flyway/test changes are measurable costs; a concrete unresolved regression could justify4.1.3 instead. Do not silently choose an older unsupported version or claim4.2 removes external-image vulnerabilities. The implementation lane must record final resolved versions, overrides and exact-head regressions separately.
+
+## Historical PR55 assessment
 
 ## Official support evidence and alternatives
 
