@@ -15,7 +15,8 @@ class HttpHardeningTest {
     private val mapper = tools.jackson.databind.json.JsonMapper.builder().addMixIn(ProblemDetail::class.java, ProblemDetailJacksonMixin::class.java).build()
     private val authentication = org.mockito.Mockito.mock(ProjectAuthentication::class.java)
     private fun filter(): HttpHardening {
-        org.mockito.Mockito.`when`(authentication.authenticate(null)).thenReturn(java.util.UUID.randomUUID())
+        // A different project per request, so these tests exercise the global limit, not the per-project share.
+        org.mockito.Mockito.`when`(authentication.authenticate(null)).thenAnswer { java.util.UUID.randomUUID() }
         return HttpHardening(authentication, ApiProblems(mapper))
     }
     private fun problem(response: MockHttpServletResponse, status: Int, code: String) {
@@ -195,6 +196,50 @@ class HttpHardeningTest {
             val accepted = MockHttpServletResponse()
             filter.doFilter(request(), accepted, MockFilterChain())
             assertEquals(200, accepted.status)
+            assertTrue(filter.idle())
+        } finally {
+            release.countDown()
+            pool.shutdownNow()
+        }
+    }
+
+    @Test fun oneProjectIsLimitedToItsShareAndReleasesOnEveryPath() {
+        val project = java.util.UUID.randomUUID()
+        org.mockito.Mockito.`when`(authentication.authenticate("Bearer a")).thenReturn(project)
+        org.mockito.Mockito.`when`(authentication.authenticate("Bearer b")).thenReturn(java.util.UUID.randomUUID())
+        val filter = HttpHardening(authentication, ApiProblems(mapper))
+        fun request(token: String) = MockHttpServletRequest("GET", "/v1/journal/installation/one")
+            .apply { addHeader("Authorization", "Bearer $token") }
+        val entered = java.util.concurrent.CountDownLatch(HttpHardening.PROJECT_LIMIT)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(HttpHardening.PROJECT_LIMIT)
+        try {
+            val tasks = (1..HttpHardening.PROJECT_LIMIT).map {
+                pool.submit {
+                    filter.doFilter(request("a"), MockHttpServletResponse(), jakarta.servlet.FilterChain { _, _ ->
+                        entered.countDown()
+                        check(release.await(10, java.util.concurrent.TimeUnit.SECONDS))
+                    })
+                }
+            }
+            assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            assertEquals(HttpHardening.PROJECT_LIMIT, filter.inFlight(project))
+            val rejected = MockHttpServletResponse()
+            filter.doFilter(request("a"), rejected, jakarta.servlet.FilterChain { _, _ ->
+                fail<Unit>("Over-share request reached downstream")
+            })
+            problem(rejected, 503, "SERVICE_BUSY")
+            assertEquals("1", rejected.getHeader("Retry-After"))
+            // Global permits remain for another project.
+            val other = MockHttpServletResponse()
+            filter.doFilter(request("b"), other, MockFilterChain())
+            assertEquals(200, other.status)
+            release.countDown()
+            tasks.forEach { it.get(5, java.util.concurrent.TimeUnit.SECONDS) }
+            val failed = MockHttpServletResponse()
+            filter.doFilter(request("a"), failed, jakarta.servlet.FilterChain { _, _ -> throw IllegalStateException("boom") })
+            problem(failed, 500, "INTERNAL_ERROR")
+            assertTrue(filter.idle())
         } finally {
             release.countDown()
             pool.shutdownNow()

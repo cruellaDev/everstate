@@ -5,6 +5,8 @@ import jakarta.servlet.ReadListener
 import jakarta.servlet.ServletInputStream
 import jakarta.servlet.http.HttpServletRequestWrapper
 import java.io.ByteArrayInputStream
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Semaphore
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -16,7 +18,31 @@ import org.springframework.web.util.ServletRequestPathUtils
 
 @Component
 class HttpHardening(private val authentication: ProjectAuthentication, private val problems: ApiProblems) : OncePerRequestFilter() {
-    private val permits = Semaphore(16)
+    companion object {
+        const val GLOBAL_LIMIT = 16
+        /** Below the 10-connection pool, so one stuck project leaves connections and permits for the others. */
+        const val PROJECT_LIMIT = 4
+    }
+    private val permits = Semaphore(GLOBAL_LIMIT)
+    // Per-instance, per-project share of the global limit (TD-21). An entry exists only while that project has requests in
+    // flight, so the map never holds more than GLOBAL_LIMIT entries. Not a distributed quota: N instances admit N times this.
+    private val projectsInFlight = ConcurrentHashMap<UUID, Int>()
+
+    internal fun idle() = permits.availablePermits() == GLOBAL_LIMIT && projectsInFlight.isEmpty()
+    internal fun inFlight(project: UUID) = projectsInFlight[project] ?: 0
+
+    private fun enter(project: UUID): Boolean {
+        var admitted = false
+        projectsInFlight.compute(project) { _, count ->
+            val current = count ?: 0
+            if (current < PROJECT_LIMIT) { admitted = true; current + 1 } else current
+        }
+        return admitted
+    }
+
+    private fun leave(project: UUID) {
+        projectsInFlight.computeIfPresent(project) { _, count -> if (count <= 1) null else count - 1 }
+    }
 
     override fun doFilterInternal(request: HttpServletRequest, response: HttpServletResponse,
                                   chain: FilterChain) {
@@ -60,7 +86,21 @@ class HttpHardening(private val authentication: ProjectAuthentication, private v
             val project = authentication.authenticate(request.getHeader("Authorization"))
             if (project == null) { problems.write(request, response, ApiError.UNAUTHORIZED); return }
             request.setAttribute("everstate.authenticatedProject", project)
+            // One project (any of its keys) cannot take every global permit, before its body is read.
+            if (!enter(project)) {
+                response.setHeader("Retry-After", "1")
+                response.setHeader("Connection", "close")
+                problems.write(request, response, ApiError.SERVICE_BUSY)
+                return
+            }
+            try { handleBody(request, response, chain, path, true) } finally { leave(project) }
+            return
         }
+        handleBody(request, response, chain, path, false)
+    }
+
+    private fun handleBody(request: HttpServletRequest, response: HttpServletResponse,
+                           chain: FilterChain, path: String, journal: Boolean) {
         // Require a bounded Content-Length for prototype JSON writes.
         // Chunked request bodies are deliberately unsupported.
         if (request.method == "POST" && path.startsWith("/v1/")) {

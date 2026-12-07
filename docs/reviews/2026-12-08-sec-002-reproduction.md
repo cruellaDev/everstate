@@ -29,3 +29,20 @@ Not reproduced here: DB-side slowness other than a held row lock, NGINX-fronted 
 1. Ship the compatible fix now (this PR): unrouted `/v1` POST returns its existing 404 without reading the body.
 2. Owner decision, then one PR: bounded lock/transaction time for append (`lock_timeout` plus transaction timeout equal to the existing 30 s read timeout) and a per-project admission share, with the repro (e) as the regression test.
 3. Owner decision: total body-read deadline (or require the NGINX profile for any non-loopback exposure).
+
+## Follow-up implementation (TD-21, owner approved 2026-12-08)
+
+Per-project admission share (4 of 16, keyed by authenticated project, map entries only while in flight), append `lock_timeout` 5 s and transaction timeout 30 s, and 55P03/57014 classified as `DATABASE_UNAVAILABLE` (they were `UncategorizedSQLException` → 500 under Spring's default translator). Regression tests in `HttpNetworkTest` (real server and PostgreSQL) cover (e) with both a row lock and the advisory lock, and (c) including release after client close; on the previous code they fail (other project 503; fifth same-project slow body admitted).
+
+Measured locally (arm64 laptop, 5 s per scenario, two rounds, no client backoff; noisy, ±30 % run to run). Appends/s that succeeded:
+
+| Scenario | Before | After |
+|---|---|---|
+| 1 project, 1 client | 300 / 522 | 285 / 361 |
+| 1 project, 4 clients | 501 / 641 | 469 / 531 |
+| 1 project, 16 clients | 512 / 619 | 137 / 206 (plus 15 571 / 625 `SERVICE_BUSY`) |
+| 4 projects × 4 clients | 663 / 938 | 736 / 828 |
+
+Before the change one project gained nothing from 16 over 4 concurrent appends (its appends are serialized by the advisory lock), which is why the share is 4. A client exceeding 4 concurrent requests per project now receives `SERVICE_BUSY` and must back off.
+
+Still open: the total body-receipt deadline. Tomcat's 60 s `connectionTimeout` and NGINX's `client_body_timeout 10s` are both idle timeouts between reads, so a trickling client is not bounded by either; the per-project share now confines that to the client's own project, and NGINX's request buffering keeps it away from application permits when the optional proxy is used. Several projects acting together can still fill the global 16.

@@ -44,6 +44,8 @@ class HttpNetworkTest {
     @LocalServerPort private var port: Int = 0
     @Autowired lateinit var jdbc: JdbcTemplate
     @Autowired lateinit var mapper: ObjectMapper
+    @Autowired lateinit var dataSource: javax.sql.DataSource
+    @Autowired lateinit var hardening: HttpHardening
     private val client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
         .connectTimeout(Duration.ofSeconds(5)).build()
     private val body = """{"resourceType":"installation","resourceId":"one","expectedVersion":0,
@@ -139,5 +141,87 @@ class HttpNetworkTest {
         } finally {
             sockets.forEach { it.close() }
         }
+    }
+
+    private fun projectOf(token: String): UUID = jdbc.queryForObject("SELECT project_id FROM api_keys WHERE key_hash = ?",
+        UUID::class.java, MessageDigest.getInstance("SHA-256").digest(token.toByteArray()))!!
+    private fun appendRequest(token: String, key: String, expected: Long) =
+        HttpRequest.newBuilder(URI.create("http://127.0.0.1:$port/v1/journal")).timeout(Duration.ofSeconds(20))
+            .header("Content-Type", "application/json").header("Authorization", "Bearer $token")
+            .POST(HttpRequest.BodyPublishers.ofString("""{"resourceType":"installation","resourceId":"one",
+                "expectedVersion":$expected,"idempotencyKey":"$key","operation":"REGISTERED","payload":{"status":"ACTIVE"}}""")).build()
+    private fun append(token: String, key: String, expected: Long) = client.send(appendRequest(token, key, expected), HttpResponse.BodyHandlers.ofString())
+    private fun seconds(start: Long) = (System.nanoTime() - start) / 1e9
+    private fun eventually(what: String, check: () -> Boolean) {
+        val deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos()
+        while (!check()) { assertTrue(System.nanoTime() < deadline, what); Thread.sleep(50) }
+    }
+
+    @Test fun oneProjectsLockWaitDoesNotStarveOtherProjects() {
+        // SEC-002 (e) regression: an external session holds project A's head row lock while A sends 16 appends.
+        val a = key(); val b = key()
+        assertEquals(200, append(a, "a-0", 0).statusCode())
+        val project = projectOf(a)
+        java.sql.DriverManager.getConnection(postgres.jdbcUrl, postgres.username, postgres.password).use { blocker ->
+            blocker.autoCommit = false
+            blocker.prepareStatement("SELECT version FROM resource_heads WHERE project_id = ? FOR UPDATE").use {
+                it.setObject(1, project); it.executeQuery().close() }
+            val start = System.nanoTime()
+            val pending = (1..16).map { client.sendAsync(appendRequest(a, "a-$it", 1), HttpResponse.BodyHandlers.ofString()) }
+            eventually("project A admitted up to its share") { hardening.inFlight(project) == HttpHardening.PROJECT_LIMIT }
+            // Another project is admitted and gets a connection while A waits on the lock.
+            assertEquals(200, append(b, "b-0", 0).statusCode())
+            assertTrue(seconds(start) < Journal.LOCK_TIMEOUT.removeSuffix("s").toDouble(), "other project waited ${seconds(start)} s")
+            val codes = pending.map { it.get(20, java.util.concurrent.TimeUnit.SECONDS) }.map { response ->
+                assertEquals(503, response.statusCode()); mapper.readTree(response.body())["code"].asText() }
+            assertTrue(seconds(start) < 15, "lock waits bounded, took ${seconds(start)} s")
+            assertEquals(HttpHardening.PROJECT_LIMIT, codes.count { it == "DATABASE_UNAVAILABLE" }, codes.toString())
+            assertEquals(16 - HttpHardening.PROJECT_LIMIT, codes.count { it == "SERVICE_BUSY" }, codes.toString())
+            blocker.rollback()
+            // The advisory lock that serializes a project's appends is bounded the same way.
+            blocker.prepareStatement("SELECT pg_advisory_lock(hashtextextended(CAST(? AS text), 0))").use {
+                it.setString(1, project.toString()); it.executeQuery().close() }
+            val advisoryStart = System.nanoTime()
+            problem(append(a, "a-advisory", 1), 503, "DATABASE_UNAVAILABLE")
+            assertTrue(seconds(advisoryStart) in 4.0..15.0, "advisory wait ${seconds(advisoryStart)} s")
+            blocker.rollback()
+            blocker.prepareStatement("SELECT pg_advisory_unlock_all()").use { it.executeQuery().close() }
+        }
+        // Every timed-out append was rolled back: the UNKNOWN_OUTCOME replay with the same key and body applies it once.
+        val replayed = append(a, "a-1", 1)
+        assertEquals(200, replayed.statusCode())
+        assertEquals(replayed.body(), append(a, "a-1", 1).body())
+        assertEquals(2L, jdbc.queryForObject("SELECT count(*) FROM journal_entries WHERE project_id = ?", Long::class.java, project))
+        // SET LOCAL did not leak into the pool: every pooled connection has the server default.
+        val size = dataSource.unwrap(com.zaxxer.hikari.HikariDataSource::class.java).maximumPoolSize
+        val connections = List(size) { dataSource.connection }
+        try {
+            connections.forEach { connection -> connection.createStatement().use { statement ->
+                statement.executeQuery("SHOW lock_timeout").use { rs -> rs.next(); assertEquals("0", rs.getString(1)) } } }
+        } finally { connections.forEach { it.close() } }
+        eventually("all permits released") { hardening.idle() }
+    }
+
+    @Test fun authenticatedSlowBodiesAreLimitedToTheirProject() {
+        // SEC-002 (c): an authenticated project trickles bodies; it may hold only its own share.
+        val a = key(); val b = key()
+        val project = projectOf(a)
+        val sockets = List(HttpHardening.PROJECT_LIMIT) {
+            java.net.Socket("127.0.0.1", port).also { socket ->
+                socket.getOutputStream().write(("POST /v1/journal HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\n" +
+                    "Authorization: Bearer $a\r\nContent-Length: 1000\r\n\r\n{").toByteArray())
+                socket.getOutputStream().flush()
+            }
+        }
+        try {
+            eventually("slow bodies admitted") { hardening.inFlight(project) == HttpHardening.PROJECT_LIMIT }
+            problem(append(a, "a-0", 0), 503, "SERVICE_BUSY")
+            assertEquals(200, append(b, "b-0", 0).statusCode())
+        } finally {
+            sockets.forEach { it.close() }
+        }
+        // Closing the connections ends the blocked reads, and every path releases both permits.
+        eventually("permits released after client close") { hardening.idle() }
+        assertEquals(200, append(a, "a-0", 0).statusCode())
     }
 }
