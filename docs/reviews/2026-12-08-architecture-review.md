@@ -10,13 +10,13 @@ No P0. The core append/digest/checkpoint/recovery design is sound and appropriat
 |---|---|---|---|
 | P1-1 | P1 | Post-normalization numeric amplification (same as SEC-001) | **Fixed** with the security fix ([security review](2026-12-08-security-review.md)) |
 | P2-1 | P2 | `1e1000` accepted by input validation, then 500/UNKNOWN_OUTCOME | **Fixed** by the same bound (400 before SQL) |
-| P1-2 | P1 | Undocumented 10,000-version verification budgets; exceeding them permanently blocks reconcile for a type | **Documented** as an alpha capacity limit in `reconciliation.md`/`checkpoints.md`; owner decision whether to also refuse appends beyond the budget (TD-24) |
+| P1-2 | P1 | Undocumented 10,000-version verification budgets; exceeding them permanently blocks reconcile for a type | **Documented** as an alpha capacity limit in `reconciliation.md`/`checkpoints.md`; owner declined append refusal on 2026-12-08; design alternatives in ADR 0003 (TD-24) |
 | P1-3 | P1 | Support-end records exist only for Spring Boot; Java21/PostgreSQL17/Kotlin/Jackson/Gradle/SDK deps lack sourced end dates; SDK example Kotlin 2.1.21 below the cited 2.2 floor | Open → TD-25 |
 | P2-2 | P2 | Append transaction has no timeout while holding the project advisory lock; pool 10 < 16 permits | Open → TD-21 (with SEC-002) |
 | P2-3 | P2 | Canonical-encoding stability rests on one trivial vector; Python reference checks framing only | Open → TD-23 |
 | P2-4 | P2 | Storage reader pins only number length; other Jackson defaults could tighten on upgrade and produce false INVALID | Open → TD-23 |
 | P2-5 | P2 | IDs containing `/` or dot-segments can be appended but not addressed by path endpoints | Open → TD-23 (rejecting them is an API change for owner review) |
-| P2-6 | P2 | No writer/key attribution per entry; future Authoritative State Registry cannot attribute pre-registry history | Owner decision: record key id outside digest v1, or state history is unattributed |
+| P2-6 | P2 | No writer/key attribution per entry; future Authoritative State Registry cannot attribute pre-registry history | TD-26; owner approved design-only ADR 0004, no schema/digest change on 2026-12-08 |
 | P3-1..6 | P3 | "Modular monolith" is a single module/package; hard-coded REVOKED/DELETED/`execution` semantics undocumented; health over-built; Flyway auto-config on by default outside Compose; SDK maps SERVICE_BUSY to UNKNOWN_OUTCOME; near-duplicate reconcile endpoints, ~40 hedged docs | Recorded; no change in this lane |
 
 ## Doc-versus-code mismatches reported
