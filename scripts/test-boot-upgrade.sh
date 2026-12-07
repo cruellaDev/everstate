@@ -87,6 +87,9 @@ SELECT jsonb_build_object(
 SQL
   docker compose exec -T journal-db psql -X -qAt -U everstate -d everstate -v ON_ERROR_STOP=1 \
     -c "SELECT coalesce(jsonb_agg(to_jsonb(t) ORDER BY installed_rank),'[]'::jsonb) FROM flyway_schema_history t" > "$temporary/$1-flyway.json"
+  # Writer per entry; to_jsonb yields null when the column does not exist yet (pre-V7), so V6 and V7 captures compare directly.
+  docker compose exec -T journal-db psql -X -qAt -U everstate -d everstate -v ON_ERROR_STOP=1 \
+    -c "SELECT coalesce(jsonb_object_agg(t.id, to_jsonb(t)->'writer_key_id'),'{}'::jsonb) FROM journal_entries t" > "$temporary/$1-writers.json"
   dump_schema everstate > "$temporary/$1-schema.sql"
 }
 dump_schema() {
@@ -96,10 +99,11 @@ unchanged_database() {
   cmp -s "$temporary/baseline-rows.json" "$temporary/$1-rows.json" || { echo "Persisted rows changed during $1 before any new append." >&2; return 1; }
   cmp -s "$temporary/new-migrate-schema.sql" "$temporary/$1-schema.sql" || { echo "Public schema changed during $1." >&2; return 1; }
   cmp -s "$temporary/new-migrate-flyway.json" "$temporary/$1-flyway.json" || { echo "Flyway history changed during $1." >&2; return 1; }
+  cmp -s "$temporary/baseline-writers.json" "$temporary/$1-writers.json" || { echo "Entry writers changed during $1." >&2; return 1; }
 }
 # The new JAR may add migrations (V7 writer attribution). Accept that only if: earlier Flyway history is an unchanged prefix
-# and every added migration succeeded; existing columns of existing rows are unchanged (checked by the caller); no legacy
-# entry gains a writer; and the upgraded schema is identical to a fresh install of the new JAR with the same runtime grants.
+# and every added migration succeeded; existing columns of existing rows are unchanged (checked by the caller); no entry's
+# writer changes (unknown stays unknown); and the upgraded schema is identical to a fresh install of the new JAR with the same runtime grants.
 verify_migration() {
   python3 -c '
 import json, sys
@@ -108,10 +112,8 @@ assert new[:len(old)] == old, "Existing Flyway history changed during upgrade"
 assert all(row["success"] for row in new[len(old):]), "An added migration did not succeed"
 print("Flyway: %d existing migrations preserved; added: %s" % (len(old), ", ".join(row["version"] for row in new[len(old):]) or "none"))
 ' "$temporary/baseline-flyway.json" "$temporary/new-migrate-flyway.json"
-  local attributed
-  attributed="$(docker compose exec -T journal-db psql -X -qAt -U everstate -d everstate -v ON_ERROR_STOP=1 \
-    -c "SELECT count(*) FROM journal_entries WHERE writer_key_id IS NOT NULL")"
-  [[ "$attributed" == 0 ]] || { echo "Legacy entries gained a writer during upgrade." >&2; return 1; }
+  # Unknown writers stay unknown and recorded writers are kept (identical-JAR rehearsals seed attributed entries).
+  cmp -s "$temporary/baseline-writers.json" "$temporary/new-migrate-writers.json" || { echo "Entry writers changed during upgrade." >&2; return 1; }
   docker compose exec -T journal-db psql -X -q -U everstate -d everstate -v ON_ERROR_STOP=1 -c "CREATE DATABASE fresh_install" >/dev/null
   DATABASE_URL="${DATABASE_URL%/everstate}/fresh_install" DATABASE_USER=everstate DATABASE_PASSWORD="$owner_password" \
     SPRING_FLYWAY_ENABLED=true java -jar "$temporary/new-server.jar" migrate > "$temporary/fresh-migrate.log" 2>&1
@@ -147,6 +149,6 @@ fixture append
 if cmp -s "$temporary/old-server.jar" "$temporary/new-server.jar"; then
   echo 'Baseline rehearsal passed using identical JARs. This is NOT Boot 3 to Boot 4 migration evidence.'
 else
-  echo 'Old-to-new packaged JAR compatibility passed on the same PostgreSQL database: prior journal/digests/keys/Flyway history preserved, added migrations match a fresh install, legacy writers unknown; SDK/protocol/checkpoint/idempotency and extended-chain checks passed.'
+  echo 'Old-to-new packaged JAR compatibility passed on the same PostgreSQL database: prior journal/digests/keys/Flyway history preserved, added migrations match a fresh install, entry writers unchanged; SDK/protocol/checkpoint/idempotency and extended-chain checks passed.'
 fi
 echo 'No restore, PITR, failover, database commit-ack loss or external side-effect replay was tested.'
