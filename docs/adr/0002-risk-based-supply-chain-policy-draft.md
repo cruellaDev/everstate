@@ -1,6 +1,8 @@
 # ADR 0002: Risk-based supply-chain review (draft)
 
-Status: **DRAFT — NOT APPROVED; NOT AN EXECUTABLE POLICY CHANGE**. Initial date: 2026-12-06; decision proposal refreshed2026-12-07.
+Status: **ACCEPTED (Hybrid direction) — owner approval recorded 2026-12-08**; executable part implemented as described in [Implementation](#implementation-2026-12-08). The file name keeps its historical `-draft` suffix so existing links stay valid. Initial date: 2026-12-06; decision proposal refreshed2026-12-07.
+
+The 2026-12-08 owner approval covers the Hybrid direction, evidence-based applicability review and architecture-bound NOT_AFFECTED exceptions. It does **not** approve accepting the risk of any actually affected finding, any unevidenced exception, any further relaxation, a main merge or a release; each of those still needs its own explicit decision. The historical text below is retained unchanged.
 
 The owner approved concurrent development and subsequently actual Boot 4.x migration and cumulative integration preparation, not relaxed security gates or residual-risk acceptance. The existing fail-closed HIGH/CRITICAL gate, exact-subject exceptions, expiry and evidence checks remain unchanged. This ADR does not authorize a main merge, deployment, release or paid service.
 
@@ -51,3 +53,13 @@ Until a separately reviewed implementation enforces these fields, do not add arc
 All seven environments retain today's unwaived HIGH/CRITICAL release block. Runtime/SDK findings prioritize tenant/API-key and caller-process compromise; PostgreSQL findings prioritize persistence/credentials/restore integrity; NGINX findings prioritize unauthenticated TLS/HTTP inputs; build/test findings prioritize artifact substitution and Docker-host authority; scanner findings prioritize malicious input and corrupted security decisions. This changes investigation order only, not severity, required scope or blocking behavior. The old51-ID count is a historical PR54 baseline, **not the latest cumulative-candidate count**; fresh migration/integration scans must establish the new findings and exception disposition.
 
 Supporting evidence: [CVE priorities](../reviews/two-track-cve-priorities.md), [Spring strategy](../reviews/spring-boot-support-strategy.md), [branch and review protocol](../development/two-track-strategy.md), and the existing [supply-chain contract](../architecture/supply-chain.md).
+
+## Implementation (2026-12-08)
+
+Executable changes in `scripts/check-supply-chain.py`, with positive and negative controls in `scripts/test-supply-chain-policy.py` (44 tests; the 13 new negative cases were confirmed to fail against the previous checker):
+
+- Only `notAffected` waives a finding. `affected`, `fixed`, `mitigated`, `acceptedRisk` and `underInvestigation` are recognised review states that still fail the gate; any other value fails as unknown. A fixed finding disappears from scans by being fixed, not by an exception. `acceptedRisk` has no waiving path: enabling one requires a separate owner decision and a reviewed implementation change.
+- An `external:` image exception must additionally carry `platform`, `imageId` and `userspaceArch`. It applies only when `platform` equals the scan's platform, `imageId` equals the scanner-observed platform image config digest (`Metadata.ImageID`, which differs per architecture under one index digest), and **every** OS package architecture observed in that scan equals `userspaceArch`. Missing package architecture, a mixed (for example 32-bit) userspace or a rebuilt image fails; an exception decided for another platform is never transferred and the finding stays unwaived.
+- Unchanged floors: scanner/coverage/evidence failures, exact CVE/package/version/scope/subject identity, HTTPS advisory, evidence/reviewer/recheck fields, expiry and the 31-day review window.
+
+No exception was added by this implementation. The architecture predicate is now enforceable (for example OpenSSL CVE-2026-31789 is 32-bit only), but the Ryuk image would still carry dozens of other unwaived findings, so adding such a record would only add maintenance without changing the gate result. Runtime-image (Temurin) findings remain bound to the server JAR subject; if a runtime OS-package exception is ever needed, extend the same binding to the `runtime` scope first.
