@@ -14,6 +14,7 @@ import org.springframework.http.MediaType
 import org.springframework.http.ProblemDetail
 import org.springframework.http.ResponseEntity
 import org.springframework.jdbc.CannotGetJdbcConnectionException
+import org.springframework.jdbc.UncategorizedSQLException
 import org.springframework.stereotype.Component
 import org.springframework.transaction.CannotCreateTransactionException
 import org.springframework.transaction.TransactionTimedOutException
@@ -78,6 +79,10 @@ class ApiProblems(private val mapper: ObjectMapper) {
         is JournalConflict -> exception.code
         is CannotGetJdbcConnectionException, is TransientDataAccessException,
         is CannotCreateTransactionException, is TransactionTimedOutException -> ApiError.DATABASE_UNAVAILABLE
+        // Spring's default translator leaves PostgreSQL lock_not_available (55P03) and query_canceled (57014) uncategorized;
+        // both are bounded waits that rolled the statement back (TD-21), not server defects.
+        is UncategorizedSQLException ->
+            if (exception.sqlException?.sqlState in setOf("55P03", "57014")) ApiError.DATABASE_UNAVAILABLE else ApiError.INTERNAL_ERROR
         else -> ApiError.INTERNAL_ERROR
     }.also { error ->
         if (error.status.is5xxServerError) logger.warn("API failure: {} ({})", error.name, exception.javaClass.simpleName)

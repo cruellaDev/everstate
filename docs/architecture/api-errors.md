@@ -33,8 +33,8 @@ Content-Type is `application/problem+json`. `type` is the stable problem identif
 | 409 | JOURNAL_UNVERIFIED | Append/export/recovery requires valid journal evidence, including legacy, corrupt or missing evidence. Investigate; no automatic recovery/retry. |
 | 409 | VERIFICATION_LIMIT_EXCEEDED | Verification exceeds the existing resource/total budget. Stop and review the evidence/operational limit. This is not a version conflict. |
 | 429 | RATE_LIMITED | Generic application fallback for a 429 error dispatch; no application tenant rate quota is introduced. See proxy boundary below. Back off when applicable. |
-| 503 | SERVICE_BUSY | Per-instance 16-request synchronous admission limit, before authentication/body reading. `Retry-After: 1` is preserved. Back off and retry the same journal command/key/body. |
-| 503 | DATABASE_UNAVAILABLE | JDBC connection, transient data-access, inability to begin a transaction, or transaction timeout. Recovery may permit retry, but an append's outcome can be unknown. Back off, inspect journal evidence, and retain the original key/body. |
+| 503 | SERVICE_BUSY | Per-instance admission: 16 synchronous `/v1` requests in total (before authentication/body reading), and at most 4 of them per authenticated project, any of its keys (after authentication, before the body is read; the connection is closed). Limits are per server instance, not a distributed quota. `Retry-After: 1` is preserved. Nothing was executed; back off and retry the same journal command/key/body. |
+| 503 | DATABASE_UNAVAILABLE | JDBC connection, transient data-access, append lock wait over 5 s (PostgreSQL `lock_timeout`, 55P03) or cancelled statement (57014), inability to begin a transaction, or transaction timeout. Recovery may permit retry, but an append's outcome can be unknown. Back off, inspect journal evidence, and retain the original key/body. |
 | 503 | SERVICE_UNAVAILABLE | Generic framework/error-dispatch unavailability. Outcome can be unknown; apply bounded backoff and original append key/body. |
 | other 4xx | REQUEST_REJECTED | Framework/error-dispatch status without a more specific code. Preserve the actual HTTP status; do not blindly retry unchanged. |
 | 500 / other 5xx | INTERNAL_ERROR | Unexpected exception, non-transient data-access failure, transaction-system failure, unknown project invariant, or internal validation failure. Outcome can be unknown. Investigate before retry; never generate a new append key as an automatic fallback. |
@@ -83,3 +83,15 @@ Explicit, intentional behavior changes in PR64; no digest, schema, stored-row or
 - Pre-SQL budget (N-3): the 256 KiB bound is first checked against an exact computation of PostgreSQL 17 `jsonb_out` bytes (separators, `escape_json` escapes, UTF-8 widths, exponent-free numerics), counted without building text and stopping at the limit, so PostgreSQL never builds the expanded text for a rejected request. The post-normalization check remains as a second layer. Equality with real PostgreSQL output is tested on a fixed corpus.
 - Idempotent replay: the size check runs after the idempotency lookup, so replaying an already-stored command with the same key/body still returns the original entry even if that entry predates the limit. The per-number check runs before the lookup, but no stored entry can contain a number over the bound.
 - SDK: 400/413 map to `REQUEST_FAILED` (not `UNKNOWN_OUTCOME`); no SDK change is required.
+
+## Append time bounds (TD-21, 2026-12-08, owner approved)
+
+| Bound | Value | Scope | On expiry |
+|---|---|---|---|
+| Hikari connection acquisition | 30 s (default, unchanged) | Any request needing a connection, including authentication | 503 `DATABASE_UNAVAILABLE`; nothing started |
+| Lock wait (`SET LOCAL lock_timeout`) | 5 s per lock | Append transaction only: the per-project advisory lock and the `resource_heads` row lock | Statement fails, transaction rolls back; 503 `DATABASE_UNAVAILABLE` |
+| Append transaction (`@Transactional(timeout = 30)`) | 30 s total, same as reads | Each statement gets the remaining time as its JDBC query timeout | Rolled back; 503 `DATABASE_UNAVAILABLE` |
+
+`SET LOCAL` ends with the transaction, so pooled connections return with the server default (tested on every pool connection). Pool size (10) is unchanged; the per-project limit (4) keeps one stalled project below it.
+
+A 503 from an append is reported by the server only after rollback when it comes from these bounds, but a failure during commit or a lost response cannot be distinguished by the client, so the SDK keeps mapping every append 5xx to `UNKNOWN_OUTCOME`. Recovery is unchanged: replay the same command with the same key and body (tested: a timed-out append replayed after the lock is released is applied exactly once). No automatic retry was added.
