@@ -14,8 +14,8 @@ dependencies {
     api("com.fasterxml.jackson.core:jackson-databind:2.21.7")
     testImplementation("org.junit.jupiter:junit-jupiter:5.12.2")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.12.2")
-    kotlinCompiler("org.jetbrains.kotlin:kotlin-compiler-embeddable:2.1.21")
-    kotlinExample("org.jetbrains.kotlin:kotlin-stdlib:2.1.21")
+    kotlinCompiler("org.jetbrains.kotlin:kotlin-compiler-embeddable:2.4.21")
+    kotlinExample("org.jetbrains.kotlin:kotlin-stdlib:2.4.21")
 }
 tasks.test { useJUnitPlatform() }
 tasks.withType<AbstractArchiveTask>().configureEach {
