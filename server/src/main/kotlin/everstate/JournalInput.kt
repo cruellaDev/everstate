@@ -23,7 +23,9 @@ object JournalInput {
                 val number = node.decimalValue()
                 val scale = number.scale().toLong()
                 val integerDigits = number.precision().toLong() - scale
-                requireInput(scale <= 16383 && integerDigits <= 131072) { "Number outside PostgreSQL numeric range" }
+                // PostgreSQL writes numbers without exponents; bound the expanded digits exactly as StoredPayload counts them.
+                requireInput(maxOf(integerDigits, 1) + maxOf(scale, 0) <= StoredPayload.MAX_NUMBER_DIGITS) {
+                    "Number expands beyond the stored-payload limit" }
             }
             node.isObject -> node.properties().forEach { text(it.key); payload(it.value, depth + 1) }
             node.isArray -> node.forEach { payload(it, depth + 1) }

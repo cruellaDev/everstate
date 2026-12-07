@@ -20,7 +20,11 @@ class JournalInputTest {
     @Test fun rejectsOutOfRangeNumbers() {
         assertThrows(IllegalArgumentException::class.java) { JournalInput.validate(request("{\"n\":1e131072}")) }
         assertThrows(IllegalArgumentException::class.java) { JournalInput.validate(request("{\"n\":1e-16384}")) }
-        JournalInput.validate(request("{\"n\":1e131071}"))
-        JournalInput.validate(request("{\"n\":1e-16383}"))
+        // Bound equals what PostgreSQL expansion produces and StoredPayload can read back (1000 digits).
+        JournalInput.validate(request("{\"n\":1e999}"))
+        JournalInput.validate(request("{\"n\":-1e999}"))
+        JournalInput.validate(request("{\"n\":1e-999}"))
+        for (number in listOf("1e1000", "-1e1000", "1e-1000", "1e131071", "1e-16383"))
+            assertThrows(IllegalArgumentException::class.java) { JournalInput.validate(request("{\"n\":$number}")) }
     }
 }

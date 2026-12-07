@@ -162,7 +162,10 @@ class JournalApiTest {
             body.replace("ACTIVE", "\\uD800"),
             body.replace("\"one\"", "\"one\\u0000\""),
             body.replace("\"ACTIVE\"", "1e131072"),
-            body.replace("\"ACTIVE\"", "1e-16384")
+            body.replace("\"ACTIVE\"", "1e-16384"),
+            // Previously passed validation and failed after PostgreSQL expansion as 500 (outcome unknown).
+            body.replace("\"ACTIVE\"", "1e1000"),
+            body.replace("\"ACTIVE\"", "1e-1000")
         )
         for (request in invalid) {
             mvc.perform(post("/v1/journal").header("Authorization", "Bearer " + token)
@@ -176,6 +179,23 @@ class JournalApiTest {
             .contentType("application/json").content(body)).andExpect(status().isOk)
         mvc.perform(get("/v1/journal/installation/one/integrity").header("Authorization", "Bearer " + token))
             .andExpect(status().isOk).andExpect(jsonPath("$.status").value("VALID"))
+    }
+
+    @Test fun rejectsCompactPayloadThatExpandsBeyondStoredLimit() {
+        val token = key()
+        val project = jdbc.queryForObject("SELECT project_id FROM api_keys WHERE key_hash = ?",
+            UUID::class.java, MessageDigest.getInstance("SHA-256").digest(token.toByteArray()))!!
+        // About 1.8 KiB on the wire; PostgreSQL normalizes it to about 300 KiB of stored text.
+        val numbers = List(300) { "1e999" }.joinToString(",")
+        val request = """{"resourceType":"installation","resourceId":"amplified","expectedVersion":0,
+            "idempotencyKey":"amplified-event","operation":"REGISTERED","payload":{"n":[$numbers]}}"""
+        mvc.perform(post("/v1/journal").header("Authorization", "Bearer " + token)
+            .contentType("application/json").content(request))
+            .andExpect(status().isPayloadTooLarge).andExpect(jsonPath("$.code").value("PAYLOAD_TOO_LARGE"))
+        org.junit.jupiter.api.Assertions.assertEquals(0, jdbc.queryForObject(
+            "SELECT count(*) FROM journal_entries WHERE project_id=?", Int::class.java, project))
+        org.junit.jupiter.api.Assertions.assertEquals(0, jdbc.queryForObject(
+            "SELECT count(*) FROM resource_heads WHERE project_id=?", Int::class.java, project))
     }
 
     @Test fun compactExponentsRemainReadableAfterPostgresExpansion() {

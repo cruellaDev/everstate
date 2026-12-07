@@ -25,7 +25,7 @@ Content-Type is `application/problem+json`. `type` is the stable problem identif
 | 405 | METHOD_NOT_ALLOWED | Unsupported method; use the preserved `Allow` header. |
 | 406 | NOT_ACCEPTABLE | Unsupported requested response representation; correct `Accept`. |
 | 411 | LENGTH_REQUIRED | API POST requires a bounded Content-Length; chunked writes remain unsupported. |
-| 413 | PAYLOAD_TOO_LARGE | Transport body exceeds 2 MiB or parsed append payload exceeds 64 KiB. Reduce the request. |
+| 413 | PAYLOAD_TOO_LARGE | Transport body exceeds 2 MiB, parsed append payload exceeds 64 KiB, or its PostgreSQL-normalized text exceeds 256 KiB. Reduce the request. |
 | 415 | UNSUPPORTED_CONTENT_ENCODING | API POST encoding must be absent or identity. Correct the encoding. |
 | 415 | UNSUPPORTED_MEDIA_TYPE | MVC cannot consume the supplied representation. Use the endpoint's JSON content type. |
 | 409 | VERSION_CONFLICT | Expected resource version differs. Read/reconcile before deciding on a new command; do not blindly retry. |
@@ -72,3 +72,13 @@ The optional local NGINX proxy forwards application problem responses unchanged.
 Regression coverage includes real PostgreSQL journal/idempotency/integrity paths, MockMvc framework and fallback paths, controlled infrastructure-exception injection, filter admission/authentication failures, committed/HEAD responses, real embedded HTTP errors, dashboard error handling and packaged proxy smoke checks. Injected infrastructure exceptions do not simulate real network partitions, failover or commit-ack loss. DatabaseRestoreTest verifies logical backup/restore via pg_dump/pg_restore, not PITR, WAL recovery or physical backup. Independent security review remains open.
 
 References: [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457.html), [Spring 6.2 ProblemDetail](https://docs.spring.io/spring-framework/docs/6.2.x/javadoc-api/org/springframework/http/ProblemDetail.html), [ResponseEntityExceptionHandler](https://docs.spring.io/spring-framework/docs/6.2.x/javadoc-api/org/springframework/web/servlet/mvc/method/annotation/ResponseEntityExceptionHandler.html), [Boot 3.5 error handling](https://docs.spring.io/spring-boot/3.5/reference/web/servlet.html#error-handling). Spring advice operates through DispatcherServlet; a separate shared writer covers the existing servlet filter.
+
+## API behavior change 2026-12-08 (SEC-001, owner approved)
+
+Explicit, intentional behavior changes in PR64; no digest, schema, stored-row or success-body change:
+
+- Append: a number whose PostgreSQL-expanded form exceeds 1000 digits (`max(integer digits,1)+max(scale,0)`) returns **400 INVALID_REQUEST** before SQL. Previously it passed validation and failed after SQL as 500 INTERNAL_ERROR (SDK `UNKNOWN_OUTCOME`); no such request was ever stored.
+- Append: if PostgreSQL-normalized payload text exceeds 256 KiB, the request returns **413 PAYLOAD_TOO_LARGE** and the transaction rolls back. Some payloads that were previously stored are now rejected, for example about 13,000 values like `1e20` within 64 KiB on the wire (each normalizes to 21 digits). Payloads without exponent expansion are unaffected because jsonb separator spaces add well under 2x.
+- Reconcile/report snapshot: numbers over the same 1000-digit bound return **400** instead of being compared (they could never match a stored value, so the previous outcome was a guaranteed `PAYLOAD_MISMATCH`).
+- Idempotent replay: the size check runs after the idempotency lookup, so replaying an already-stored command with the same key/body still returns the original entry even if that entry predates the limit. The per-number check runs before the lookup, but no stored entry can contain a number over the bound.
+- SDK: 400/413 map to `REQUEST_FAILED` (not `UNKNOWN_OUTCOME`); no SDK change is required.
