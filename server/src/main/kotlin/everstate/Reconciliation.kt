@@ -1,7 +1,6 @@
 package everstate
 
 import tools.jackson.databind.JsonNode
-import tools.jackson.databind.ObjectMapper
 import tools.jackson.core.JsonParser
 import tools.jackson.core.JsonToken
 import tools.jackson.databind.DeserializationContext
@@ -50,7 +49,7 @@ private data class JournalState(val resourceId: String, val version: Long,
                                 val operation: String, val payload: JsonNode)
 
 @Service
-class Reconciliation(private val jdbc: JdbcTemplate, private val mapper: ObjectMapper, private val integrity: Integrity) {
+class Reconciliation(private val jdbc: JdbcTemplate, private val integrity: Integrity) {
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ, timeout = 30)
     fun compare(project: UUID, type: String, snapshot: List<SnapshotResource>,
                 context: SnapshotContext = SnapshotContext()): ReconciliationReport {
@@ -88,7 +87,7 @@ class Reconciliation(private val jdbc: JdbcTemplate, private val mapper: ObjectM
             WHERE h.project_id = ? AND h.resource_type = ?
             ORDER BY e.resource_id LIMIT 1001""",
             { rs, _ -> JournalState(rs.getString("resource_id"), rs.getLong("version"),
-                rs.getString("operation"), mapper.readTree(rs.getString("payload"))) }, project, type)
+                rs.getString("operation"), StoredPayload.read(rs.getString("payload"))) }, project, type)
         requireInput(states.size <= 1000) { "Journal exceeds prototype comparison limit" }
         if (states.size != heads.size)
             throw JournalConflict("Recovery blocked: missing journal evidence")

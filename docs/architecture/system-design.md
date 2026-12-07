@@ -5,6 +5,8 @@ Customer state snapshot + journal projection -> reconciliation engine -> reviewa
 
 The current Alpha uses Kotlin/Spring Boot4.2.0/Framework7.1.0, Java21, PostgreSQL17, Flyway, REST and Docker Compose in a modular monolith. The server uses Jackson3; the independent JVM SDK has its own locked Jackson2 dependencies and does not require Spring. No blockchain, Kafka, Redis or Kubernetes is required for MVP. The authorized Boot4 migration preserves schema, canonical/digest version, API and recovery boundaries; see the [migration report](../reviews/2026-12-07-spring-boot-migration.md). Dependency changes remain subject to existing verification/release gates.
 
+Untrusted HTTP JSON and persisted JSONB have distinct syntax limits: short scientific tokens can expand during PostgreSQL normalization. HTTP depth100/number256/string65536 limits remain unchanged; all storage readers share exact-decimal parsing with the existing normalized-number1000-digit write bound. The storage mapper is not an HTTP auto-configuration bean. No history re-hash or digest/schema change is required; see the [numeric boundary correction](../reviews/2026-12-07-jsonb-numeric-boundary.md).
+
 ## Product framing
 
 Application State Continuity is the product philosophy, not a standards/category claim or an unconditional operational guarantee. Application State Recovery is the initial use case and Post-Restore Reconciliation its initial capability. Preserve. Verify. Recover. also describes routine journal preservation, history/integrity/checkpoint verification and on-demand observed-state comparison; the architecture is not limited to running after a restore.
