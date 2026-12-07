@@ -62,7 +62,7 @@ class HealthDatabaseProbe(
               has_schema_privilege(current_user, 'public', 'USAGE')
               AND NOT EXISTS (
                 SELECT 1 FROM (VALUES
-                  ('projects','id'), ('api_keys','key_hash'), ('api_keys','project_id'),
+                  ('projects','id'), ('api_keys','key_hash'), ('api_keys','project_id'), ('api_keys','id'),
                   ('api_keys','revoked_at'), ('api_keys','created_at'),
                   ('resource_heads','project_id'), ('resource_heads','resource_type'),
                   ('resource_heads','resource_id'), ('resource_heads','version'),
@@ -71,7 +71,8 @@ class HealthDatabaseProbe(
                   ('journal_entries','version'), ('journal_entries','idempotency_key'),
                   ('journal_entries','operation'), ('journal_entries','payload'),
                   ('journal_entries','recorded_at'), ('journal_entries','digest_version'),
-                  ('journal_entries','previous_digest'), ('journal_entries','digest')
+                  ('journal_entries','previous_digest'), ('journal_entries','digest'),
+                  ('journal_entries','writer_key_id')
                 ) AS required(table_name, column_name)
                 WHERE NOT EXISTS (SELECT 1 FROM information_schema.columns actual
                   WHERE actual.table_schema='public' AND actual.table_name=required.table_name

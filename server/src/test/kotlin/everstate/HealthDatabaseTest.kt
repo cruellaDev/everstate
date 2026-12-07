@@ -38,5 +38,12 @@ class HealthDatabaseTest {
         assertFalse(probe.check())
         jdbc.execute("ALTER TABLE journal_entries RENAME COLUMN missing_digest TO previous_digest")
         assertTrue(probe.check())
+        // A V6 database (no V7 attribution columns) must not report ready to a V7 server.
+        for ((table, column) in listOf("api_keys" to "id", "journal_entries" to "writer_key_id")) {
+            jdbc.execute("ALTER TABLE $table RENAME COLUMN $column TO missing_column")
+            assertFalse(probe.check(), "$table.$column")
+            jdbc.execute("ALTER TABLE $table RENAME COLUMN missing_column TO $column")
+        }
+        assertTrue(probe.check())
     }
 }

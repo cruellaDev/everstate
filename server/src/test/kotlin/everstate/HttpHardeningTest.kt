@@ -16,7 +16,7 @@ class HttpHardeningTest {
     private val authentication = org.mockito.Mockito.mock(ProjectAuthentication::class.java)
     private fun filter(): HttpHardening {
         // A different project per request, so these tests exercise the global limit, not the per-project share.
-        org.mockito.Mockito.`when`(authentication.authenticate(null)).thenAnswer { java.util.UUID.randomUUID() }
+        org.mockito.Mockito.`when`(authentication.authenticate(null)).thenAnswer { ApiPrincipal(java.util.UUID.randomUUID(), java.util.UUID.randomUUID()) }
         return HttpHardening(authentication, ApiProblems(mapper))
     }
     private fun problem(response: MockHttpServletResponse, status: Int, code: String) {
@@ -205,8 +205,8 @@ class HttpHardeningTest {
 
     @Test fun oneProjectIsLimitedToItsShareAndReleasesOnEveryPath() {
         val project = java.util.UUID.randomUUID()
-        org.mockito.Mockito.`when`(authentication.authenticate("Bearer a")).thenReturn(project)
-        org.mockito.Mockito.`when`(authentication.authenticate("Bearer b")).thenReturn(java.util.UUID.randomUUID())
+        org.mockito.Mockito.`when`(authentication.authenticate("Bearer a")).thenReturn(ApiPrincipal(project, java.util.UUID.randomUUID()))
+        org.mockito.Mockito.`when`(authentication.authenticate("Bearer b")).thenReturn(ApiPrincipal(java.util.UUID.randomUUID(), java.util.UUID.randomUUID()))
         val filter = HttpHardening(authentication, ApiProblems(mapper))
         fun request(token: String) = MockHttpServletRequest("GET", "/v1/journal/installation/one")
             .apply { addHeader("Authorization", "Bearer $token") }

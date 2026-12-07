@@ -16,11 +16,12 @@ class JournalApi(private val journal: Journal, private val jdbc: JdbcTemplate,
 
     @PostMapping
     fun append(@RequestAttribute("everstate.authenticatedProject", required = false) authenticatedProject: UUID?,
+               @RequestAttribute("everstate.authenticatedKey", required = false) writerKey: UUID?,
                @RequestBody request: AppendRequest): Entry {
         val project = project(authenticatedProject)
         if (request.payload.toString().toByteArray(Charsets.UTF_8).size > 65536)
             throw ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE)
-        return journal.append(project, request)
+        return journal.append(project, request, writerKey)
     }
 
     @GetMapping("/{type}/{id}")
