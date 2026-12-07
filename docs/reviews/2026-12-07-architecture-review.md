@@ -70,6 +70,8 @@ These are implementation/test observations, not retrospective independent approv
 
 ## Required integration handoff
 
+Integration-owner follow-up: subsequent full GitHub PR62 Code Review at bf05b77 reported P2 dashboard loss of precise snapshot numbers (comment4817624846), not identified by this bounded source review. Three actual-browser regressions reproduced false payload mismatch, hidden integer difference and rounded version display; separate commit9f364c4 preserves raw validated request tokens/raw report downloads and warns on unsafe numeric display. All5 actual-browser tests passed after rebuilding. See [the correction report](2026-12-07-dashboard-precision.md). This is a corrected pre-existing defect, not a new debt closure or independent security approval. The changed JAR/final HEAD must rerun cumulative checks; the earlier91/92-test, bf05b77 and dirty migration scan evidence is not automatically transferred.
+
 - Retain the inspected normative supply-chain documentation correction in the final commit; do not rewrite dated historical receipts as new evidence. The P2 finding above is fixed in the reviewed working tree, not an outstanding request.
 - Commit the final cumulative documentation/report, identify that exact HEAD, and obtain fresh functional, upgrade, adoption and complete supply-chain results on the candidate. Explicitly distinguish AMD64 and ARM64, clean and dirty source, old-host and patched-runtime executions.
 - Record ordinary Code Review and distinct SecurityReview status/commit separately. Missing distinct security output remains **unverified**, regardless of a successful request or native review.
