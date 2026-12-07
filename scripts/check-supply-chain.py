@@ -108,7 +108,10 @@ def check(reports, exceptions_path):
             errors.append('Exception requires exact identity, scope, expiry, status and reason')
             continue
         if exception['status'] != 'notAffected':
-            errors.append('Exception must document notAffected: ' + exception['id'])
+            # ADR 0002: only evidenced NOT_AFFECTED waives; the other review states never pass the gate.
+            known = exception['status'] in ('affected', 'fixed', 'mitigated', 'acceptedRisk', 'underInvestigation')
+            errors.append(('Exception must document notAffected (' + exception['status'] + ' never waives): ' if known
+                           else 'Unknown exception status: ') + exception['id'])
             continue
         if datetime.date.fromisoformat(exception['expires']) < today:
             errors.append('Expired exception: ' + exception['id'])
@@ -131,6 +134,25 @@ def check(reports, exceptions_path):
         if exception['subject'] != subject:
             errors.append('Exception subject does not match artifact/image digest: ' + exception['id'])
             continue
+        if scope.startswith('external:'):
+            # ADR 0002 architecture-bound exception: an index digest or OCI platform label does not prove the scanned
+            # userspace. Bind to the scanned platform image (config digest) and every observed OS package architecture.
+            binding = ('platform', 'imageId', 'userspaceArch')
+            if any(not isinstance(exception.get(field), str) or not exception[field].strip() for field in binding):
+                errors.append('Image exception requires platform, imageId and observed userspaceArch: ' + exception['id'])
+                continue
+            if exception['platform'] != manifest.get('platform'):
+                continue  # Decided for another platform's scan; never transferred to this one.
+            scan_file = next((scan['file'] for scan in manifest['scans'] if scan['scope'] == scope), None)
+            if scan_file is None:
+                errors.append('Image exception scope was not scanned: ' + exception['id'])
+                continue
+            report = read_json(reports / scan_file)
+            arches = {package.get('Arch') for result in report.get('Results', []) if result.get('Class') == 'os-pkgs'
+                      for package in result.get('Packages', [])} - {'noarch'}
+            if report.get('Metadata', {}).get('ImageID') != exception['imageId'] or arches != {exception['userspaceArch']}:
+                errors.append('Image exception does not match scanned platform image/userspace ABI: ' + exception['id'])
+                continue
         allowed.add(tuple(exception[field] for field in ('id', 'package', 'version', 'scope')))
     scans = manifest['scans']
     references = read_json(reports / 'external-images.json')

@@ -53,6 +53,7 @@ class SupplyChainPolicyTest(unittest.TestCase):
         }
         self.manifest = {
             'schemaVersion': 2,
+            'platform': 'linux/amd64',
             'artifactSha256': 'b' * 64,
             'artifactLibraries': [package['Name'].split(':')[-1] + '-' + package['Version'] + '.jar' for package in self.packages],
             'scans': [
@@ -64,9 +65,9 @@ class SupplyChainPolicyTest(unittest.TestCase):
 
     def image_report(self):
         return {
-            'Metadata': {'OS': {'Family': 'alpine', 'Name': '3.23'}},
+            'Metadata': {'OS': {'Family': 'alpine', 'Name': '3.23'}, 'ImageID': 'sha256:' + 'c' * 64},
             'Results': [
-                {'Target': 'alpine', 'Class': 'os-pkgs', 'Packages': [{'Name': 'musl', 'Version': '1.2.5'}]},
+                {'Target': 'alpine', 'Class': 'os-pkgs', 'Packages': [{'Name': 'musl', 'Version': '1.2.5', 'Arch': 'x86_64'}]},
                 {'Target': 'server.jar', 'Packages': self.packages},
             ],
         }
@@ -417,6 +418,78 @@ class SupplyChainPolicyTest(unittest.TestCase):
         del self.manifest['sha256']['artifact.json']
         self.write_manifest()
         self.assert_rejected('Scan absent from evidence checksums: artifact')
+
+    def add_image_finding(self):
+        self.documents['external-0.json']['Results'][0]['Vulnerabilities'] = [{
+            'VulnerabilityID': 'CVE-2026-00002', 'PkgName': 'musl', 'InstalledVersion': '1.2.5', 'Severity': 'CRITICAL',
+        }]
+
+    def image_exception(self):
+        exception = self.exact_exception()
+        exception.update({
+            'id': 'CVE-2026-00002', 'package': 'musl', 'version': '1.2.5',
+            'scope': 'external:' + self.external, 'subject': 'image:sha256:' + 'a' * 64,
+            'platform': 'linux/amd64', 'imageId': 'sha256:' + 'c' * 64, 'userspaceArch': 'x86_64',
+        })
+        return exception
+
+    def test_image_exception_bound_to_scanned_platform_and_abi_passes(self):
+        self.add_image_finding()
+        self.exceptions = [self.image_exception()]
+        self.write_evidence()
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('1 HIGH/CRITICAL findings matched exact exceptions', result.stdout)
+
+    def test_image_exception_requires_platform_binding(self):
+        self.add_image_finding()
+        for field in ('platform', 'imageId', 'userspaceArch'):
+            with self.subTest(field=field):
+                exception = self.image_exception()
+                del exception[field]
+                self.exceptions = [exception]
+                self.write_evidence()
+                self.assert_rejected('Image exception requires platform, imageId and observed userspaceArch')
+
+    def test_image_exception_is_not_transferred_to_another_platform(self):
+        self.add_image_finding()
+        exception = self.image_exception()
+        exception['platform'] = 'linux/arm64'
+        self.exceptions = [exception]
+        self.write_evidence()
+        self.assert_rejected('Unwaived HIGH/CRITICAL: CVE-2026-00002')
+
+    def test_image_exception_rejects_changed_image_or_unproven_abi(self):
+        for label, change in (
+            ('rebuilt platform image', lambda report: report['Metadata'].update(ImageID='sha256:' + 'd' * 64)),
+            ('mixed 32-bit userspace', lambda report: report['Results'][0]['Packages'].append(
+                {'Name': 'libcrypto3', 'Version': '3.5.9', 'Arch': 'x86'})),
+            ('architecture not observed', lambda report: report['Results'][0]['Packages'][0].pop('Arch')),
+        ):
+            with self.subTest(label=label):
+                self.setUp()
+                self.add_image_finding()
+                change(self.documents['external-0.json'])
+                self.exceptions = [self.image_exception()]
+                self.write_evidence()
+                self.assert_rejected('does not match scanned platform image/userspace ABI')
+
+    def test_non_waiving_review_statuses_are_distinguished(self):
+        self.add_finding()
+        for status, expected in (
+            ('underInvestigation', 'underInvestigation never waives'),
+            ('mitigated', 'mitigated never waives'),
+            ('acceptedRisk', 'acceptedRisk never waives'),
+            ('affected', 'affected never waives'),
+            ('fixed', 'fixed never waives'),
+            ('NOT_AFFECTED', 'Unknown exception status'),
+        ):
+            with self.subTest(status=status):
+                exception = self.exact_exception()
+                exception['status'] = status
+                self.exceptions = [exception]
+                self.write_evidence()
+                self.assert_rejected(expected)
 
     def test_missing_database_metadata_fails(self):
         self.documents['scanner.json'] = {'Version': '0.77.0'}
