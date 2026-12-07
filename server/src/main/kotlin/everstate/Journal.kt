@@ -8,8 +8,6 @@ import java.util.UUID
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
-import tools.jackson.databind.ObjectMapper
-import tools.jackson.databind.DeserializationFeature
 
 data class AppendRequest(val resourceType: String, val resourceId: String,
     val expectedVersion: Long, val idempotencyKey: String, val operation: String, val payload: JsonNode)
@@ -19,7 +17,6 @@ class UnknownProject : RuntimeException("Unknown project")
 
 @Service
 class Journal(private val jdbc: JdbcTemplate) {
-    private val exactMapper = tools.jackson.databind.json.JsonMapper.builder().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).build()
 
     @Transactional
     fun append(project: UUID, request: AppendRequest): Entry {
@@ -66,7 +63,7 @@ class Journal(private val jdbc: JdbcTemplate) {
             .toInstant().truncatedTo(ChronoUnit.MICROS)
         val digest = JournalDigest.compute(project, request.resourceType, request.resourceId,
             entry.version, entry.id, request.operation, request.idempotencyKey,
-            CanonicalPayload.encode(exactMapper.readTree(normalized)), previous, recordedAt)
+            CanonicalPayload.encode(StoredPayload.read(normalized)), previous, recordedAt)
         jdbc.update("""INSERT INTO journal_entries(id, project_id, resource_type, resource_id,
             version, idempotency_key, operation, payload, recorded_at, digest_version, previous_digest, digest)
             VALUES (?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), ?, 1, ?, ?)""",

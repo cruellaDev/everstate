@@ -1,7 +1,6 @@
 package everstate
 
 import tools.jackson.databind.JsonNode
-import tools.jackson.databind.ObjectMapper
 import org.springframework.http.HttpStatus
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.web.bind.annotation.*
@@ -11,7 +10,7 @@ import java.util.UUID
 @RestController
 @RequestMapping("/v1/journal")
 class JournalApi(private val journal: Journal, private val jdbc: JdbcTemplate,
-                 private val mapper: ObjectMapper, private val reconciliation: Reconciliation, private val integrity: Integrity, private val checkpoints: Checkpoints) {
+                 private val reconciliation: Reconciliation, private val integrity: Integrity, private val checkpoints: Checkpoints) {
     private fun project(project: UUID?): UUID =
         project ?: throw ResponseStatusException(HttpStatus.UNAUTHORIZED)
 
@@ -37,7 +36,7 @@ class JournalApi(private val journal: Journal, private val jdbc: JdbcTemplate,
             FROM journal_entries WHERE project_id = ? AND resource_type = ? AND resource_id = ?
             AND version > ? ORDER BY version LIMIT ?""",
             { rs, _ -> HistoryEntry(rs.getObject("id", UUID::class.java), rs.getLong("version"),
-                rs.getString("operation"), mapper.readTree(rs.getString("payload")),
+                rs.getString("operation"), StoredPayload.read(rs.getString("payload")),
                 rs.getTimestamp("recorded_at").toInstant().toString()) },
             project, type, id, afterVersion, limit)
     }

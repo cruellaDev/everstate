@@ -22,6 +22,7 @@ public final class BootUpgrade {
     private static final URI ENDPOINT = URI.create(required("EVERSTATE_URL"));
     private static final String KEY = required("EVERSTATE_API_KEY");
     private static final String PRECISE = "1234567890.123456789012345678901234567890123456789";
+    private static final String EXPANDED_APPEND = "{\"resourceType\":\"legacy-expanded\",\"resourceId\":\"one\",\"expectedVersion\":0,\"idempotencyKey\":\"upgrade-expanded\",\"operation\":\"REGISTERED\",\"payload\":{\"n\":1e300}}";
 
     public static void main(String[] arguments) throws Exception {
         Path evidence = Path.of(arguments[1]);
@@ -30,6 +31,8 @@ public final class BootUpgrade {
             switch (arguments[0]) {
                 case "seed" -> seed(client, transport, evidence);
                 case "verify" -> verify(client, transport, evidence);
+                case "seed-expanded" -> seedExpanded(client, transport, evidence);
+                case "verify-expanded" -> verifyExpanded(client, transport, evidence);
                 case "append" -> extend(client, evidence);
                 default -> throw new IllegalArgumentException("Unknown fixture stage");
             }
@@ -101,7 +104,54 @@ public final class BootUpgrade {
         check("VALID".equals(client.verify("installation", "설치😀").status()), "Extended old digest chain invalid");
         check("VALID".equals(client.verify("installation", "missing").status()), "Untouched installation chain invalid");
         check("VALID".equals(client.verify("execution", "job").status()), "Untouched execution chain invalid");
+        if (Files.exists(evidence.resolve("expanded-entry.json"))) {
+            check("VALID".equals(client.verify("legacy-expanded", "one").status()), "Untouched expanded JSONB chain invalid");
+            var expandedCheckpoint = JSON.readValue(Files.readString(evidence.resolve("expanded-checkpoint.json")), Models.Checkpoint.class);
+            check("MATCH".equals(client.compareCheckpoint(expandedCheckpoint).status()), "Untouched expanded JSONB checkpoint changed");
+        }
         System.out.println("Candidate appended version four, retained revocation and verified every persisted chain.");
+    }
+
+    private static void seedExpanded(EverstateClient client, HttpClient transport, Path evidence) throws Exception {
+        var observed = JSON.createObjectNode();
+        record(observed, "expanded-append", transport, "POST", "/v1/journal", EXPANDED_APPEND, KEY, 200, null);
+        var entry = JSON.treeToValue(observed.path("expanded-append").path("body"), Models.Entry.class);
+        var checkpoint = client.exportCheckpoint("legacy-expanded", "one");
+        check(entry.version() == 1 && checkpoint.version() == 1, "Old expanded JSONB seed has unexpected version");
+        Files.writeString(evidence.resolve("expanded-entry.json"), JSON.writeValueAsString(entry));
+        Files.writeString(evidence.resolve("expanded-checkpoint.json"), JSON.writeValueAsString(checkpoint));
+        System.out.println("Old server persisted compact 1e300; independent entry/checkpoint captured without invoking its known-broken history/reconciliation readers.");
+    }
+
+    private static void verifyExpanded(EverstateClient client, HttpClient transport, Path evidence) throws Exception {
+        var original = JSON.readValue(Files.readString(evidence.resolve("expanded-entry.json")), Models.Entry.class);
+        var checkpoint = JSON.readValue(Files.readString(evidence.resolve("expanded-checkpoint.json")), Models.Checkpoint.class);
+        var history = client.history("legacy-expanded", "one");
+        check(history.size() == 1 && original.id().equals(history.getFirst().id())
+            && original.version() == history.getFirst().version(), "Old expanded JSONB history identity changed");
+        var number = history.getFirst().payload().path("n");
+        check(number.isNumber() && number.decimalValue().compareTo(new java.math.BigDecimal("1e300")) == 0,
+            "Old expanded JSONB value lost precision");
+        check("VALID".equals(client.verify("legacy-expanded", "one").status()), "Old expanded JSONB digest invalid");
+        check("MATCH".equals(client.compareCheckpoint(checkpoint).status()), "Independent expanded JSONB checkpoint no longer matches");
+        check(checkpoint.equals(client.exportCheckpoint("legacy-expanded", "one")), "Expanded JSONB checkpoint export changed");
+        var observed = JSON.createObjectNode();
+        record(observed, "expanded-retry", transport, "POST", "/v1/journal", EXPANDED_APPEND, KEY, 200, null);
+        check(original.equals(JSON.treeToValue(observed.path("expanded-retry").path("body"), Models.Entry.class)),
+            "Compact original expanded JSONB retry changed entry identity/version");
+        String snapshot = "{\"resourceType\":\"legacy-expanded\",\"resources\":[{\"resourceId\":\"one\",\"version\":1,\"payload\":{\"n\":1e300}}],\"snapshotContext\":{\"completeness\":\"COMPLETE\",\"consistency\":\"QUIESCED\"}}";
+        record(observed, "expanded-preview", transport, "POST", "/v1/journal/reconcile", snapshot, KEY, 200, null);
+        record(observed, "expanded-report", transport, "POST", "/v1/journal/reconcile/report", snapshot, KEY, 200, null);
+        var preview = observed.path("expanded-preview").path("body");
+        var report = observed.path("expanded-report").path("body");
+        check(preview.path("differences").isArray() && preview.path("differences").isEmpty()
+            && preview.path("compared").asInt() == 1 && "CALLER_ASSERTED".equals(preview.path("snapshotAssessment").asText()),
+            "Compact old expanded JSONB snapshot does not reconcile exactly");
+        check(report.path("schemaVersion").asInt() == 2 && report.path("items").isArray() && report.path("items").isEmpty()
+            && report.path("counts").isObject() && report.path("counts").isEmpty() && report.path("compared").asInt() == 1,
+            "Compact old expanded JSONB report has unexpected differences");
+        check(client.history("legacy-expanded", "one").size() == 1, "Expanded JSONB manual retry duplicated history");
+        System.out.println("Candidate repaired old 301-digit JSONB reads: exact 1e300 history/identity, VALID digest, independent checkpoint MATCH, identical compact retry and zero-difference preview/report. This repair is additional coverage, not old-wire parity.");
     }
 
     private static ObjectNode protocol(HttpClient transport) throws Exception {

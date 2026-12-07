@@ -95,6 +95,13 @@ unchanged_database() {
 }
 start_server old
 fixture seed
+expanded_case=false
+if ! cmp -s "$temporary/old-server.jar" "$temporary/new-server.jar"; then
+  fixture seed-expanded
+  expanded_case=true
+else
+  echo 'Identical-JAR rehearsal omits the expanded-JSONB repair fixture; it does not verify that repair.'
+fi
 capture_database baseline
 stop_server
 DATABASE_USER=everstate DATABASE_PASSWORD="$owner_password" SPRING_FLYWAY_ENABLED=true \
@@ -105,6 +112,7 @@ start_server new
 capture_database new-startup
 unchanged_database new-startup
 fixture verify
+if [[ "$expanded_case" == true ]]; then fixture verify-expanded; fi
 capture_database new-readonly
 unchanged_database new-readonly
 fixture append

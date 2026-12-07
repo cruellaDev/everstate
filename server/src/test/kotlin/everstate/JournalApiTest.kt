@@ -1,6 +1,9 @@
 package everstate
 
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.Assertions.assertEquals
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.databind.json.JsonMapper
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
@@ -16,6 +19,7 @@ import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.math.BigDecimal
 import java.util.HexFormat
 import java.util.UUID
 
@@ -172,6 +176,47 @@ class JournalApiTest {
             .contentType("application/json").content(body)).andExpect(status().isOk)
         mvc.perform(get("/v1/journal/installation/one/integrity").header("Authorization", "Bearer " + token))
             .andExpect(status().isOk).andExpect(jsonPath("$.status").value("VALID"))
+    }
+
+    @Test fun compactExponentsRemainReadableAfterPostgresExpansion() {
+        val exactMapper = JsonMapper.builder().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).build()
+        for (number in listOf("1e300", "1e-300", "1e999")) {
+            val token = key()
+            val request = """{"resourceType":"installation","resourceId":"exponent","expectedVersion":0,
+                "idempotencyKey":"exponent-event","operation":"REGISTERED","payload":{"number":$number}}"""
+            val original = mvc.perform(post("/v1/journal").header("Authorization", "Bearer " + token)
+                .contentType("application/json").content(request))
+                .andExpect(status().isOk).andExpect(jsonPath("$.version").value(1))
+                .andReturn().response.contentAsString
+            val endpoint = "/v1/journal/installation/exponent"
+            val history = mvc.perform(get(endpoint).header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk).andReturn().response.contentAsString
+            val historyEntries = exactMapper.readTree(history)
+            assertEquals(1, historyEntries.size())
+            assertEquals(exactMapper.readTree(original).get("id").asText(), historyEntries.get(0).get("id").asText())
+            assertEquals(0, BigDecimal(number).compareTo(historyEntries.get(0).get("payload").get("number").decimalValue()))
+            mvc.perform(get(endpoint + "/integrity").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk).andExpect(jsonPath("$.status").value("VALID"))
+            val checkpoint = mvc.perform(get(endpoint + "/checkpoint").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk).andReturn().response.contentAsString
+            mvc.perform(post(endpoint + "/checkpoint/compare").header("Authorization", "Bearer " + token)
+                .contentType("application/json").content(checkpoint))
+                .andExpect(status().isOk).andExpect(jsonPath("$.status").value("MATCH"))
+            val snapshot = """{"resourceType":"installation","resources":[{"resourceId":"exponent",
+                "version":1,"payload":{"number":$number}}],"snapshotContext":{
+                "completeness":"COMPLETE","consistency":"QUIESCED"}}"""
+            mvc.perform(post("/v1/journal/reconcile").header("Authorization", "Bearer " + token)
+                .contentType("application/json").content(snapshot))
+                .andExpect(status().isOk).andExpect(jsonPath("$.compared").value(1))
+                .andExpect(jsonPath("$.differences").isEmpty)
+            mvc.perform(post("/v1/journal/reconcile/report").header("Authorization", "Bearer " + token)
+                .contentType("application/json").content(snapshot))
+                .andExpect(status().isOk).andExpect(jsonPath("$.compared").value(1))
+                .andExpect(jsonPath("$.counts").isEmpty).andExpect(jsonPath("$.items").isEmpty)
+            mvc.perform(post("/v1/journal").header("Authorization", "Bearer " + token)
+                .contentType("application/json").content(request))
+                .andExpect(status().isOk).andExpect(content().json(original))
+        }
     }
 
     @Test fun snapshotContextIsValidatedAndExportedByBothEndpoints() {
