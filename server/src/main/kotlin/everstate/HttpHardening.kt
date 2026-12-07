@@ -55,7 +55,8 @@ class HttpHardening(private val authentication: ProjectAuthentication, private v
 
     private fun handleApi(request: HttpServletRequest, response: HttpServletResponse,
                           chain: FilterChain, path: String) {
-        if (path == "/v1/journal" || path.startsWith("/v1/journal/")) {
+        val journal = path == "/v1/journal" || path.startsWith("/v1/journal/")
+        if (journal) {
             val project = authentication.authenticate(request.getHeader("Authorization"))
             if (project == null) { problems.write(request, response, ApiError.UNAUTHORIZED); return }
             request.setAttribute("everstate.authenticatedProject", project)
@@ -69,6 +70,14 @@ class HttpHardening(private val authentication: ProjectAuthentication, private v
             if (length > max) { problems.write(request, response, ApiError.PAYLOAD_TOO_LARGE); return }
             if (request.getHeader("Content-Encoding")?.equals("identity", ignoreCase = true) == false) {
                 problems.write(request, response, ApiError.UNSUPPORTED_CONTENT_ENCODING); return
+            }
+            // Every API route is under /v1/journal (authenticated above). Any other /v1 path is 404 anyway, so answer
+            // without reading the body: an anonymous slow body must not hold an admission permit (SEC-002). Close the
+            // connection so the container does not swallow the remaining body either.
+            if (!journal) {
+                response.setHeader("Connection", "close")
+                problems.write(request, response, ApiError.NOT_FOUND)
+                return
             }
             val body = request.inputStream.readNBytes(max + 1)
             if (body.size > max) { problems.write(request, response, ApiError.PAYLOAD_TOO_LARGE); return }

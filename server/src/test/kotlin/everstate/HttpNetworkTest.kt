@@ -116,4 +116,28 @@ class HttpNetworkTest {
             assertFalse(response.body().contains("do-not-disclose"))
         }
     }
+
+    @Test fun anonymousSlowBodyOnUnroutedApiPathDoesNotHoldAdmission() {
+        // SEC-002 regression: 16 anonymous connections declare a body on a non-journal /v1 path and send one byte.
+        val sockets = List(16) {
+            java.net.Socket("127.0.0.1", port).also { socket ->
+                socket.soTimeout = 5000
+                socket.getOutputStream().write(("POST /v1/unrouted HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\n" +
+                    "Content-Length: 1000\r\n\r\n{").toByteArray())
+                socket.getOutputStream().flush()
+            }
+        }
+        try {
+            for (socket in sockets) {
+                // Answered without waiting for the remaining 999 bytes.
+                val status = socket.getInputStream().bufferedReader().readLine()
+                assertTrue(status.startsWith("HTTP/1.1 404"), status)
+            }
+            // While those clients still hold their connections, an authenticated request is admitted.
+            val token = key()
+            assertEquals(200, post("/v1/journal", token, HttpRequest.BodyPublishers.ofString(body)).statusCode())
+        } finally {
+            sockets.forEach { it.close() }
+        }
+    }
 }
