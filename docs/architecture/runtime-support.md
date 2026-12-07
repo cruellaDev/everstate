@@ -8,7 +8,7 @@ Checked 2026-12-08 against official sources only (TD-25, architecture review P1-
 | Spring Boot | 4.2.0 | Major lines up to 3 years; minors a minimum of 13 months (support-policy wording) | No official date published for 4.2.x | https://spring.io/projects/spring-boot#support, https://spring.io/support-policy |
 | Spring Framework | 7.1.0 (managed by Boot) | OSS minors a minimum of 12 months; 6.2.x OSS ended June 2026 | No official date published for 7.1.x | https://spring.io/projects/spring-framework#support, Spring Framework Versions wiki |
 | Kotlin (server) | 2.4.21 | Since 2.4.0, 18-month support window per release line (JVM stdlib) | 2.4 line: December 3, 2027 | https://kotlinlang.org/docs/releases.html |
-| Kotlin (SDK example compiler/stdlib) | 2.1.21 | Not in the published support table | No official date published; below the 2.4 line used by the server | same |
+| Kotlin (SDK Kotlin example compiler/stdlib) | 2.4.21 (aligned 2026-12-08, TD-25) | Same published 18-month window | 2.4 line: December 3, 2027 | https://kotlinlang.org/docs/releases.html |
 | Jackson (server) | 3.1.8 | 3.1 is LTS: backports accepted for fixes; LTS kept open at least 2 years | "Open at least until end of February 2028" (not an EOL date) | https://github.com/FasterXML/jackson/wiki/Jackson-Releases |
 | Jackson (SDK) | 2.21.7 | 2.21 LTS: backports for CRITICAL fixes | "Open at least until end of January 2028" | same |
 | PostgreSQL | 17 (image 17.12) | Major versions supported 5 years; minors at least quarterly | 17: final release November 8, 2029 | https://www.postgresql.org/support/versioning/ |
@@ -27,4 +27,5 @@ Checked 2026-12-08 against official sources only (TD-25, architecture review P1-
 - Prefer the newest **supported** patch of the current line; Java and PostgreSQL major changes need owner approval (unchanged).
 - Patch updates follow `supply-chain.md`: lock/verification refresh from reviewed inputs, full CI, all scan scopes.
 - Review this table at least quarterly and whenever a pinned line approaches a published end date or a new major is released. Nearest published dates today: Kotlin 2.4 (2027-12-03) and Alpine 3.23 (2027-11-01).
-- Open follow-ups (TD-25): align the SDK Kotlin example (2.1.21) with a supported line; record pgjdbc and Tomcat policies; owner decision on Gradle 9 adoption before Gradle 10 ends 8.x maintenance.
+- SDK consumers need not match the server's Kotlin: the SDK is a Java 21 library whose runtime classpath has no Kotlin artifact, and the Kotlin example is compiled by its own isolated compiler configuration in the separate `sdk` build. The example uses 2.4.21 because it is the only line with a published support date, not because the server does.
+- Open follow-ups (TD-25): record pgjdbc and Tomcat policies; Gradle 9 adoption stays a separate follow-up (not approved).
