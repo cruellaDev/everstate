@@ -23,18 +23,18 @@ P0 blocks alpha; P1 resolve before affected feature or alpha; P2 evidence-driven
 | TD-18 | P1 | Verified at PR39 | Require digest for new inserts, preserve legacy, document trusted writer |
 | TD-19 | P1 | Verified at PR45 (local scope) | Validate existing role and upgrade grants, secret handling |
 | TD-20 | P1 | Verified at PR41 | Independent checkpoint export/comparison and explicit trust limits |
-| TD-21 | P1 | Open | SEC-002 + arch P2-2: global 16-permit admission taken before authentication; slow bodies to non-journal `/v1/` POST paths; Hikari default pool 10; append advisory-lock wait and append transaction without timeout. Exit: reproduce each condition, separate connection/auth/application/DB limits, regression tests; no unconditional pool enlargement (owner decision 2026-12-08). Blocks external exposure |
+| TD-21 | P1 | Partial | SEC-002 + arch P2-2. Fixed: (a) unrouted `/v1` POST answered before body (PR66 `7cb940f`); (e) one project's lock wait no longer starves others — per-project share 4 of 16, append `lock_timeout` 5 s and 30 s transaction timeout, 55P03/57014 → 503 (PR69); (c) authenticated slow bodies confined to their project's share (PR69). Open: total body-receipt deadline (Tomcat/NGINX timeouts are idle-only); several projects together can still fill the global 16. Pool unchanged; NGINX not mandatory. Blocks external exposure until the open part is decided |
 | TD-22 | P2 | Open | Low-severity hardening: SEC-003 non-packaged default superuser + Flyway auto-config (arch P3-4); SEC-004 readiness busy=DOWN and per-call connection; SEC-005 SDK plain HTTP to any host; SEC-006 secrets on process command lines; SEC-007 gate ignores UNKNOWN severity / DB freshness (stricter gate is an owner policy decision); SEC-008 NGINX read-only/cap-drop/non-root/HSTS and Dockerfile wrapper verification. Exit: per-item fix with regression or explicit owner decision. Not alpha-blocking individually |
 | TD-23 | P2 | Open | Integrity-format robustness and documentation: arch P2-3 thin canonical vectors (add golden table + Python canonical encoder), P2-4 storage reader pins only number length, P2-5 IDs with `/` or dot-segments unaddressable (rejecting is an API change), P3-1/P3-2/P3-5/P3-6 and stale-doc list in the 2026-12-08 architecture review. Exit: golden vectors pass in CI; docs match code |
-| TD-24 | P1 | Open | Arch P1-2: 10,000-version reconcile/integrity budgets permanently block verification past the limit. Documented 2026-12-08 as alpha capacity limit; append refusal NOT approved (owner 2026-12-08). Exit: ADR 0003 decision and implementation separating storage from per-job verification budget |
-| TD-25 | P1 | Open | Arch P1-3: sourced runtime support matrix for all runtime/build/image components. Exit: docs/architecture/runtime-support.md with official sources, no invented dates, review cadence |
-| TD-26 | P2 | Deferred (design) | Arch P2-6: no per-entry actor attribution; future Authoritative State Registry cannot attribute pre-registry history. No schema/digest change approved (owner 2026-12-08). Exit: ADR 0004 decision, then a separately approved implementation |
+| TD-24 | P1 | Open | Arch P1-2: 10,000-version budgets permanently block verification past the limit. Documented as alpha capacity limit; append refusal NOT approved. Owner approved ADR 0003 trusted-checkpoint suffix verification direction 2026-12-08 (PR67 `3c829b3`). Exit: implementation separating storage from per-request budget, tests per ADR 0003 |
+| TD-25 | P1 | Partial | Arch P1-3: sourced matrix delivered in `docs/architecture/runtime-support.md` (PR67 `3c829b3`). Open: SDK Kotlin example alignment (owner approved 2026-12-08); pgjdbc/Tomcat policies unverified. Gradle 9 adoption NOT approved; stays follow-up |
+| TD-26 | P2 | Open | Arch P2-6: no per-entry actor attribution. Owner approved ADR 0004 option B (audit metadata outside digest v1) 2026-12-08; digest v2 NOT approved. Exit: additive migration, server-determined key id, NULL legacy rows, idempotent replay keeps original writer, append-only protection, upgrade fixture compatibility |
 
 Green CI is not production readiness. Close only with evidence.
 
 Two-track continuation: adoption work may proceed independently of the unresolved release gate. The independent JVM SDK adds strict locks/checksum verification, separate artifact/SBOM/runtime-library evidence and mock/packaged-server tests; none closes TD-09 or TD-10. TD-13 remains deferred for advanced observability/Helm, even when bounded alpha liveness/readiness is implemented. TD-07 remains open: the authorized second architecture/integration review belongs to this task, but independent review and owner approval are still required. No baseline debt item is deleted or reclassified by adding SDK examples or health; any new release-blocking finding must be fixed in its affected feature rather than hidden under inherited red CI.
 
-Current baseline: 20 items — 14 verified, 2 partial (TD-09/10), 1 open (TD-07), 3 deferred. Supply-chain findings remain under TD-09 rather than inflating the baseline count; applicable critical exposure blocks release and must not be waved through as a P1 documentation task. TD-10 remains P0 and production exposure stays prohibited.
+Baseline before 2026-12-08: 20 items — 14 verified, 2 partial (TD-09/10), 1 open (TD-07), 3 deferred. Supply-chain findings remain under TD-09 rather than inflating the baseline count; applicable critical exposure blocks release and must not be waved through as a P1 documentation task. TD-10 remains P0 and production exposure stays prohibited.
 
 2026-12-08 reconciliation with fresh-context security/architecture reviews of `1ea6272`. Six items added (TD-21..TD-26); no existing item deleted or re-scoped. Baseline now 26 items — 14 verified, 2 partial (TD-09/10), 6 open (TD-07, TD-21..25), 4 deferred (TD-12/13/14/26). Finding map, so nothing is double-counted:
 
@@ -44,9 +44,9 @@ Current baseline: 20 items — 14 verified, 2 partial (TD-09/10), 1 open (TD-07)
 | arch P2-1 | P2 | TD-10 | Fixed in PR64 (1e1000 -> 400 instead of 500/UNKNOWN_OUTCOME) |
 | N-1 | P2 | TD-10 | Documented API behavior change (owner approved 2026-12-08): some previously storable payloads now get 413 |
 | N-2 | P2 | this ledger | Fixed: TD-21..26 registered |
-| N-3 | P2 | TD-10 | Pre-SQL normalized-size budget implemented in a separate PR (fix/pre-sql-expansion-budget); verified only by hosted CI on that PR |
+| N-3 | P2 | TD-10 | Fixed: pre-SQL normalized-size budget merged PR65 `6f54cbb` (Server CI 47858199353 incl. PostgreSQL size-equality test) |
 | N-4 | P3 | TD-10 | Documented API behavior change (owner approved): reconcile snapshot numbers > 1000 expanded digits -> 400 |
-| SEC-002, arch P2-2 | Medium / P2 | TD-21 | Open |
+| SEC-002, arch P2-2 | Medium / P2 | TD-21 | Partial: (a) fixed PR66; (c)/(e) open |
 | SEC-003..007, arch P3-4 | Low | TD-22 | Open |
 | SEC-008 | Info | TD-22 (NGINX/HSTS/Dockerfile wrapper); unkeyed digest chain + forged-but-valid appends by a compromised runtime = existing documented trust limit (TD-20 checkpoints, TD-14 KMS) | No change; final disposition recorded |
 | arch P1-2 | P1 | TD-24 | Documented; ADR 0003 |
@@ -54,3 +54,5 @@ Current baseline: 20 items — 14 verified, 2 partial (TD-09/10), 1 open (TD-07)
 | arch P2-3, P2-4, P2-5, P3-1/2/5/6, doc mismatches | P2/P3 | TD-23 | Open |
 | arch P2-6 | P2 | TD-26 | ADR 0004 (design only) |
 | arch P3-3 (health over-built) | P3 | not tracked | Recorded in review; no change planned |
+
+2026-12-08 (after PR63–67 integration at `82ef1d2`): 26 items — 14 verified, 4 partial (TD-09, TD-10, TD-21, TD-25), 5 open (TD-07, TD-22, TD-23, TD-24, TD-26), 3 deferred (TD-12/13/14). TD-09/10 remain partial: 121 inherited external-image findings, no human/third-party security audit. Evidence is bound to the SHAs named in each row; later documentation-only commits do not change those results.
