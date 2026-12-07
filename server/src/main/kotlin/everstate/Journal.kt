@@ -1,9 +1,11 @@
 package everstate
 
 import tools.jackson.databind.JsonNode
+import org.springframework.http.HttpStatus
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.web.server.ResponseStatusException
 import java.util.UUID
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
@@ -59,6 +61,9 @@ class Journal(private val jdbc: JdbcTemplate) {
         }
         val normalized = jdbc.queryForObject("SELECT CAST(CAST(? AS jsonb) AS text)",
             String::class.java, request.payload.toString())!!
+        // Bound stored size after PostgreSQL expands compact exponents; every later read (history/integrity/reconcile) pays it.
+        if (normalized.toByteArray(Charsets.UTF_8).size > StoredPayload.MAX_NORMALIZED_BYTES)
+            throw ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE)
         val recordedAt = jdbc.queryForObject("SELECT clock_timestamp()", OffsetDateTime::class.java)!!
             .toInstant().truncatedTo(ChronoUnit.MICROS)
         val digest = JournalDigest.compute(project, request.resourceType, request.resourceId,

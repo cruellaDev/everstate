@@ -25,7 +25,7 @@ Content-Type is `application/problem+json`. `type` is the stable problem identif
 | 405 | METHOD_NOT_ALLOWED | Unsupported method; use the preserved `Allow` header. |
 | 406 | NOT_ACCEPTABLE | Unsupported requested response representation; correct `Accept`. |
 | 411 | LENGTH_REQUIRED | API POST requires a bounded Content-Length; chunked writes remain unsupported. |
-| 413 | PAYLOAD_TOO_LARGE | Transport body exceeds 2 MiB or parsed append payload exceeds 64 KiB. Reduce the request. |
+| 413 | PAYLOAD_TOO_LARGE | Transport body exceeds 2 MiB, parsed append payload exceeds 64 KiB, or its PostgreSQL-normalized text exceeds 256 KiB. Reduce the request. |
 | 415 | UNSUPPORTED_CONTENT_ENCODING | API POST encoding must be absent or identity. Correct the encoding. |
 | 415 | UNSUPPORTED_MEDIA_TYPE | MVC cannot consume the supplied representation. Use the endpoint's JSON content type. |
 | 409 | VERSION_CONFLICT | Expected resource version differs. Read/reconcile before deciding on a new command; do not blindly retry. |

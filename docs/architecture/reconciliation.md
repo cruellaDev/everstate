@@ -7,6 +7,8 @@ All differences require human review. Never automatically replay external action
 The journal is not necessarily authoritative: absent writes and unknown outcomes remain possible.
 Before real recovery, the caller must establish completeness and coordinate snapshot capture and journal comparison.
 Prototype limit: 1000 resources per side. No silent truncation.
+
+Alpha verification capacity (documented 2026-12-08; enforced in `Reconciliation.kt`/`Integrity.kt`): reconciliation re-verifies every head and allows at most 10,000 journal versions in total across all resources of the type, and integrity/checkpoint verification allows at most 10,000 versions per resource. Appends are not refused beyond these limits, so a type that exceeds them returns `VERIFICATION_LIMIT_EXCEEDED` (409) for reconcile/report, permanently under append-only history. This is an alpha capacity limit, not a guarantee; incremental verification from a trusted verified prefix is the future direction (TD-24).
 Payload comparison uses canonical encoding: numeric equivalents compare equal, exact decimals remain distinct, and array order and JSON types matter.
 
 ## Snapshot context contract (report schema 2)
