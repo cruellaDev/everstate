@@ -296,4 +296,47 @@ class JournalApiTest {
                 .andExpect(jsonPath("$.snapshotAssessment").value("CALLER_ASSERTED"))
         }
     }
+
+    @Test fun writerAttributionComesFromAuthenticatedKeyOnly() {
+        // ADR 0004 option B: audit metadata outside digest v1.
+        val first = key()
+        val project = jdbc.queryForObject("SELECT project_id FROM api_keys WHERE key_hash = ?", UUID::class.java,
+            MessageDigest.getInstance("SHA-256").digest(first.toByteArray()))!!
+        val second = HexFormat.of().formatHex(ByteArray(32).also { SecureRandom().nextBytes(it) })
+        jdbc.update("INSERT INTO api_keys(key_hash, project_id) VALUES (?, ?)",
+            MessageDigest.getInstance("SHA-256").digest(second.toByteArray()), project)
+        fun keyId(token: String) = jdbc.queryForObject("SELECT id FROM api_keys WHERE key_hash = ?", UUID::class.java,
+            MessageDigest.getInstance("SHA-256").digest(token.toByteArray()))!!
+        fun writer(key: String) = jdbc.queryForObject("SELECT writer_key_id FROM journal_entries WHERE project_id = ? AND idempotency_key = ?",
+            UUID::class.java, project, key)
+        val other = UUID.randomUUID()
+        // A claimed writer in the payload or a header is data, not attribution.
+        val spoofed = body.replace("\"payload\":{\"status\":\"ACTIVE\"}", "\"payload\":{\"status\":\"ACTIVE\",\"writerKeyId\":\"$other\"}")
+        mvc.perform(post("/v1/journal").header("Authorization", "Bearer $first").header("X-Everstate-Writer", other.toString())
+            .contentType("application/json").content(spoofed)).andExpect(status().isOk)
+        assertEquals(keyId(first), writer("event-1"))
+        // Idempotent replay through another key of the same project keeps the original writer.
+        mvc.perform(post("/v1/journal").header("Authorization", "Bearer $second")
+            .contentType("application/json").content(spoofed)).andExpect(status().isOk).andExpect(jsonPath("$.version").value(1))
+        assertEquals(keyId(first), writer("event-1"))
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM journal_entries WHERE project_id = ?", Int::class.java, project))
+        // Revocation keeps the historical reference; the referenced key row cannot be deleted.
+        jdbc.update("UPDATE api_keys SET revoked_at = now() WHERE id = ?", keyId(first))
+        assertEquals(keyId(first), writer("event-1"))
+        org.junit.jupiter.api.Assertions.assertThrows(org.springframework.dao.DataIntegrityViolationException::class.java) {
+            jdbc.update("DELETE FROM api_keys WHERE id = ?", keyId(first)) }
+        // Append-only: attribution cannot be rewritten.
+        val rewrite = org.junit.jupiter.api.Assertions.assertThrows(org.springframework.dao.DataAccessException::class.java) {
+            jdbc.update("UPDATE journal_entries SET writer_key_id = ? WHERE project_id = ?", keyId(second), project) }
+        org.junit.jupiter.api.Assertions.assertTrue(rewrite.mostSpecificCause.message.orEmpty().contains("append-only"))
+        // A key of another project cannot be recorded as writer.
+        val foreign = keyId(key())
+        org.junit.jupiter.api.Assertions.assertThrows(org.springframework.dao.DataIntegrityViolationException::class.java) {
+            jdbc.update("""INSERT INTO journal_entries(id, project_id, resource_type, resource_id, version, idempotency_key, operation,
+                payload, digest_version, previous_digest, digest, writer_key_id) VALUES (?, ?, 'installation', 'one', 2, 'x', 'X', '{}', 1, ?, ?, ?)""",
+                UUID.randomUUID(), project, ByteArray(32), ByteArray(32), foreign) }
+        // The digest chain is unchanged by attribution.
+        mvc.perform(get("/v1/journal/installation/one/integrity").header("Authorization", "Bearer $second"))
+            .andExpect(status().isOk).andExpect(jsonPath("$.status").value("VALID"))
+    }
 }

@@ -83,9 +83,12 @@ class HttpHardening(private val authentication: ProjectAuthentication, private v
                           chain: FilterChain, path: String) {
         val journal = path == "/v1/journal" || path.startsWith("/v1/journal/")
         if (journal) {
-            val project = authentication.authenticate(request.getHeader("Authorization"))
-            if (project == null) { problems.write(request, response, ApiError.UNAUTHORIZED); return }
+            val principal = authentication.authenticate(request.getHeader("Authorization"))
+            if (principal == null) { problems.write(request, response, ApiError.UNAUTHORIZED); return }
+            val project = principal.project
             request.setAttribute("everstate.authenticatedProject", project)
+            // Writer attribution comes only from this authenticated context, never from the payload or other headers.
+            request.setAttribute("everstate.authenticatedKey", principal.keyId)
             // One project (any of its keys) cannot take every global permit, before its body is read.
             if (!enter(project)) {
                 response.setHeader("Retry-After", "1")
