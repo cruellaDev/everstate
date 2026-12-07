@@ -46,6 +46,10 @@ class Journal(private val jdbc: JdbcTemplate) {
             }, request.payload.toString(), project, request.idempotencyKey
         ).singleOrNull()
         if (existing != null) return existing
+        // Pre-SQL budget: reject before PostgreSQL builds the expanded text. After the idempotency lookup, so replaying an
+        // already-stored command keeps returning its original entry even if it predates this limit.
+        if (JournalInput.normalizedBytes(request.payload, StoredPayload.MAX_NORMALIZED_BYTES.toLong()) > StoredPayload.MAX_NORMALIZED_BYTES)
+            throw ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE)
         jdbc.update("""INSERT INTO resource_heads(project_id, resource_type, resource_id)
             VALUES (?, ?, ?) ON CONFLICT DO NOTHING""", project, request.resourceType, request.resourceId)
         val current = jdbc.queryForObject("""SELECT version FROM resource_heads

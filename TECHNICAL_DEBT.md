@@ -44,7 +44,7 @@ Current baseline: 20 items — 14 verified, 2 partial (TD-09/10), 1 open (TD-07)
 | arch P2-1 | P2 | TD-10 | Fixed in PR64 (1e1000 -> 400 instead of 500/UNKNOWN_OUTCOME) |
 | N-1 | P2 | TD-10 | Documented API behavior change (owner approved 2026-12-08): some previously storable payloads now get 413 |
 | N-2 | P2 | this ledger | Fixed: TD-21..26 registered |
-| N-3 | P2 | TD-10 | Pre-SQL expansion budget, separate PR (Phase C) |
+| N-3 | P2 | TD-10 | Pre-SQL normalized-size budget implemented in a separate PR (fix/pre-sql-expansion-budget); verified only by hosted CI on that PR |
 | N-4 | P3 | TD-10 | Documented API behavior change (owner approved): reconcile snapshot numbers > 1000 expanded digits -> 400 |
 | SEC-002, arch P2-2 | Medium / P2 | TD-21 | Open |
 | SEC-003..007, arch P3-4 | Low | TD-22 | Open |
