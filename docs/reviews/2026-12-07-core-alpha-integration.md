@@ -17,10 +17,13 @@ Review-only candidate for the first main-targeting **draft** PR. Application Sta
 | Security decision |60|docs/two-track-security-strategy|ec1bb2bdb6a8d211f05a26523f2729ab4d7bbe05|
 | Actual Boot4 migration |61|docs/application-state-continuity|368fcfeed4c6ab23bf33430be6e37621bc90fe6f|
 | Dashboard precision correction |Independent correction commit|integration/core-alpha at bf05b77|9f364c44c43a7abeab09034540d36b9f327ddf1a|
+| Persisted JSONB numeric boundary |Independent correction commit|integration/core-alpha at188ba61|ea1d8930d6e2c9f67ed9da77fc939f74c43d6ee6|
 
 `integration/core-alpha` starts from PR61, merges PR60 (thereby retaining PR55), then PR59 using ordinary explicit merge commits. The two PROJECT_STATUS conflicts were manually resolved by preserving **both** milestones, not selecting one track's document. No force push, rebase, main push or old-PR closure occurred. Authorization wording in roadmap/gates/protocol is updated to the newest owner request; policy decisions and risk acceptance remain proposals. The architecture review identified and corrected stale normative Boot3/active-exception supply-chain prose; dated historical reports remain intact.
 
 The first full PR62 Code Review subsequently identified a pre-existing P2 dashboard numeric round-trip defect missed by the bounded native review. It was reproduced (3new tests failed/2existing passed), corrected in the separate branch/commit above and merged with explicit ancestry; rebuilt actual-browser verification passed all5. See [correction evidence](2026-12-07-dashboard-precision.md). Its static resources change packaged JAR bytes, so every previous bf05b77 validation is historical and the corrected integration HEAD requires a fresh full cycle. Existing stacked PRs remain open; the correction is a reviewable independent commit rather than closing/rebasing a prior PR.
+
+The next full PR62 review at188ba61 reproduced another pre-existing P2: scientific-number input expands in JSONB beyond the HTTP token limit, breaking history/reconciliation after commit. Independent correctionea1d893 shares the existing bounded exact storage reader across four paths without relaxing HTTP limits. Red actual-database history500 became green; full pinned ARM64 server suite passed94tests/25suites0fail/error/skip, retaining the previous92. The extended old-Boot3 fixture also preserved and correctly read an independently checkpointed301-digit legacy value without rewriting rows/digests. See [numeric boundary evidence](2026-12-07-jsonb-numeric-boundary.md). Every prior188ba61/JAR25a5ff88 receipt is historical; the final candidate repeats the full cycle again.
 
 ## Evidence and gates
 
