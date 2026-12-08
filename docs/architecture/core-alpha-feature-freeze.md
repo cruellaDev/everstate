@@ -81,7 +81,7 @@ Supported versions follow `runtime-support.md`: Java 21, PostgreSQL 17, Spring B
 
 ## 6. Limits of verification and security guarantees
 
-- **Digest chain:** the chain is unkeyed. A compromised runtime or DB administrator can write a forged but internally valid history. Only checkpoints kept outside that boundary detect rollback or rewrite, and only from the checkpoint onward (suffix mode) or for the full chain (full mode).
+- **Digest chain:** the chain is unkeyed. A compromised runtime or DB administrator can write a forged but internally valid history. A checkpoint kept outside that boundary anchors the history **up to its own version**: a rollback below it, or a rewrite of any entry at or before it, is detected. Entries after the newest external checkpoint can still be rewritten consistently (digests recomputed) and pass full verification, compare (`MATCH_EXTENDED`) and suffix verification alike, until a later checkpoint is retained externally.
 - **Suffix verification:** it does not re-hash rows before the checkpoint.
 - **Advance:** its candidates are trusted only after the caller stores them externally.
 - **Writer attribution:** it identifies an API key, not a person or organization, and digest v1 does not cover it.
