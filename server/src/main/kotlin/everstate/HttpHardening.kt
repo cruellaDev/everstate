@@ -5,7 +5,10 @@ import jakarta.servlet.ReadListener
 import jakarta.servlet.ServletInputStream
 import jakarta.servlet.http.HttpServletRequestWrapper
 import java.io.ByteArrayInputStream
+import java.time.Duration
 import java.util.UUID
+import org.springframework.beans.factory.annotation.Value
+import org.springframework.http.HttpStatus
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Semaphore
 import java.io.BufferedReader
@@ -17,7 +20,9 @@ import org.springframework.web.filter.OncePerRequestFilter
 import org.springframework.web.util.ServletRequestPathUtils
 
 @Component
-class HttpHardening(private val authentication: ProjectAuthentication, private val problems: ApiProblems) : OncePerRequestFilter() {
+class HttpHardening(private val authentication: ProjectAuthentication, private val problems: ApiProblems,
+                    /** Total time to receive a request body, distinct from Tomcat's idle read timeout between bytes. */
+                    @Value("\${everstate.http.body-receipt-deadline:30s}") private val bodyDeadline: Duration = Duration.ofSeconds(30)) : OncePerRequestFilter() {
     companion object {
         const val GLOBAL_LIMIT = 16
         /** Below the 10-connection pool, so one stuck project leaves connections and permits for the others. */
@@ -102,6 +107,24 @@ class HttpHardening(private val authentication: ProjectAuthentication, private v
         handleBody(request, response, chain, path, false)
     }
 
+    /**
+     * Reads until EOF or [limit] bytes, or returns null once total receipt time exceeds [bodyDeadline]. The deadline is
+     * checked between reads, so a stalled read still ends at Tomcat's idle timeout (`connectionTimeout`): the worst case
+     * is deadline + idle timeout, instead of unbounded for a client that keeps trickling bytes.
+     */
+    private fun readWithinDeadline(input: java.io.InputStream, limit: Int): ByteArray? {
+        val end = System.nanoTime() + bodyDeadline.toNanos()
+        val body = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        while (body.size() < limit) {
+            if (System.nanoTime() - end > 0) return null
+            val read = input.read(buffer, 0, minOf(buffer.size, limit - body.size()))
+            if (read < 0) break
+            body.write(buffer, 0, read)
+        }
+        return body.toByteArray()
+    }
+
     private fun handleBody(request: HttpServletRequest, response: HttpServletResponse,
                            chain: FilterChain, path: String, journal: Boolean) {
         // Require a bounded Content-Length for prototype JSON writes.
@@ -122,7 +145,13 @@ class HttpHardening(private val authentication: ProjectAuthentication, private v
                 problems.write(request, response, ApiError.NOT_FOUND)
                 return
             }
-            val body = request.inputStream.readNBytes(max + 1)
+            val body = readWithinDeadline(request.inputStream, max + 1)
+            if (body == null) {
+                // Same mapping as other framework 4xx (REQUEST_REJECTED keeps the status); nothing was executed.
+                response.setHeader("Connection", "close")
+                problems.write(request, response, ApiError.REQUEST_REJECTED, HttpStatus.REQUEST_TIMEOUT)
+                return
+            }
             if (body.size > max) { problems.write(request, response, ApiError.PAYLOAD_TOO_LARGE); return }
             if (body.size.toLong() != length) { problems.write(request, response, ApiError.INVALID_REQUEST); return }
             chain.doFilter(BufferedJsonRequest(request, body), response)
