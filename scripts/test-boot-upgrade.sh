@@ -135,6 +135,11 @@ capture_database baseline
 stop_server
 DATABASE_USER=everstate DATABASE_PASSWORD="$owner_password" SPRING_FLYWAY_ENABLED=true \
   java -jar "$temporary/new-server.jar" migrate > "$temporary/new-migrate.log" 2>&1
+# Negative test only (scripts/test-boot-upgrade-negative.sh): out-of-band schema drift after the upgrade migration.
+if [[ -n "${UPGRADE_FAULT_SQL:-}" ]]; then
+  echo 'FAULT INJECTED: schema drift applied after migration; this run must fail.' >&2
+  docker compose exec -T journal-db psql -X -q -U everstate -d everstate -v ON_ERROR_STOP=1 -c "$UPGRADE_FAULT_SQL" >/dev/null
+fi
 capture_database new-migrate
 cmp -s "$temporary/baseline-rows.json" "$temporary/new-migrate-rows.json" || { echo "Persisted rows changed during new-migrate." >&2; exit 1; }
 verify_migration

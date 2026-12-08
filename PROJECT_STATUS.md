@@ -1,5 +1,7 @@
 # Project status
 
+2026-12-08 — CI evidence on PR77: Server and JVM SDK CI publish per-workflow tests/passed/failures/errors/skipped with head SHA in the job summary and upload sanitized JUnit XML (no test stdout/stderr) with `if: always()`; upload-artifact v7.0.2 SHA-pinned. Boot-upgrade negative test (V7 writer FK dropped after migration) must fail with 'Upgraded schema differs from a fresh install.'; verified locally on arm64.
+
 2026-12-08 — TD-21 permits on PR76: `everstate.http.global-permits` (16) / `project-permits` (4), env `EVERSTATE_HTTP_*_PERMITS`, startup fails unless 1 ≤ project ≤ global. Per instance; no distributed quota/borrowing; pool unchanged. Local arm64 104/0; packaged-JAR env validation checked.
 
 2026-12-08 — TD-21 body receipt on PR75: total request-body receipt deadline `everstate.http.body-receipt-deadline` (default 30 s) for authenticated `/v1/journal` bodies, 408 `REQUEST_REJECTED` + `Connection: close`, permits released, no DB connection held. Worst case deadline + Tomcat idle timeout. Packaged JAR 1 byte/5 s: before still open after 101 s, after 408 at 36.1 s. NGINX path not re-measured.
