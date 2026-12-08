@@ -1,5 +1,7 @@
 # Project status
 
+2026-12-08 — Independent audit plan documented (docs/security/independent-audit-plan.md): target, threat model, trust boundaries, required areas/evidence, severity, blocking, re-verification and closure rules. Codex Security Review unavailable on Plus (no paid workspace created). Policy discrepancy for owner: TD-10 requires a 'separate Security Review' (no tool named) while the freeze RC criteria name Codex Security Review. No audit performed; TD-07/TD-10 unchanged.
+
 2026-12-08 — Initial-checkpoint gap analysed (docs/architecture/initial-checkpoint-gap.md): the existing API cannot establish a first trusted checkpoint past 10,000 versions (no digest-bearing source, history lacks idempotency key/digests, version 0 rejected); pinned by a new CheckpointVerificationTest case. Alternatives A–E compared; recommendation: deferrable for Core Alpha with the early-checkpoint operating rule, unless imports of >10,000-version histories are expected. Nothing implemented.
 
 2026-12-08 — Upstream advisory review procedure added to supply-chain.md, first review recorded (docs/security/2026-12-08-upstream-advisory-review.md). Trivy and OSV both missed official Tomcat/pgjdbc/Jackson advisories. New open item: SDK Jackson 2.21.7 is in CVE-2026-110879's affected range (fixed 2.21.8; no polymorphic typing used; not applied, owner decision). Spring Framework/Boot advisory list not fully read.
