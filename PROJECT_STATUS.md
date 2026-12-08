@@ -1,5 +1,7 @@
 # Project status
 
+2026-12-08 — TD-25 on PR78: pgjdbc and Tomcat support policies recorded from official pages (no EOL dates published). Newer security releases not adopted (owner decision): pgjdbc 42.7.15 (14 advisories, 8 CVEs) and Tomcat 11.0.29 (10 CVEs listed for ≤ 11.0.27; CVE-2026-95517 not fixed by upgrade). No NOT_AFFECTED claimed.
+
 2026-12-08 — CI evidence on PR77: Server and JVM SDK CI publish per-workflow tests/passed/failures/errors/skipped with head SHA in the job summary and upload sanitized JUnit XML (no test stdout/stderr) with `if: always()`; upload-artifact v7.0.2 SHA-pinned. Boot-upgrade negative test (V7 writer FK dropped after migration) must fail with 'Upgraded schema differs from a fresh install.'; verified locally on arm64.
 
 2026-12-08 — TD-21 permits on PR76: `everstate.http.global-permits` (16) / `project-permits` (4), env `EVERSTATE_HTTP_*_PERMITS`, startup fails unless 1 ≤ project ≤ global. Per instance; no distributed quota/borrowing; pool unchanged. Local arm64 104/0; packaged-JAR env validation checked.
