@@ -21,26 +21,35 @@ import org.springframework.web.util.ServletRequestPathUtils
 
 @Component
 class HttpHardening(private val authentication: ProjectAuthentication, private val problems: ApiProblems,
+                    @Value("\${everstate.http.global-permits:16}") private val globalLimit: Int = GLOBAL_LIMIT,
+                    @Value("\${everstate.http.project-permits:4}") private val projectLimit: Int = PROJECT_LIMIT,
                     /** Total time to receive a request body, distinct from Tomcat's idle read timeout between bytes. */
                     @Value("\${everstate.http.body-receipt-deadline:30s}") private val bodyDeadline: Duration = Duration.ofSeconds(30)) : OncePerRequestFilter() {
     companion object {
+        /** Defaults; per instance, overridable by everstate.http.global-permits / project-permits. */
         const val GLOBAL_LIMIT = 16
         /** Below the 10-connection pool, so one stuck project leaves connections and permits for the others. */
         const val PROJECT_LIMIT = 4
     }
-    private val permits = Semaphore(GLOBAL_LIMIT)
+    init {
+        // Fail at startup rather than run with a share that can never be reached or that admits nothing.
+        require(globalLimit >= 1) { "everstate.http.global-permits must be at least 1 (was $globalLimit)" }
+        require(projectLimit in 1..globalLimit) {
+            "everstate.http.project-permits must be between 1 and everstate.http.global-permits ($globalLimit) (was $projectLimit)" }
+    }
+    private val permits = Semaphore(globalLimit)
     // Per-instance, per-project share of the global limit (TD-21). An entry exists only while that project has requests in
-    // flight, so the map never holds more than GLOBAL_LIMIT entries. Not a distributed quota: N instances admit N times this.
+    // flight, so the map never holds more than globalLimit entries. Not a distributed quota: N instances admit N times this.
     private val projectsInFlight = ConcurrentHashMap<UUID, Int>()
 
-    internal fun idle() = permits.availablePermits() == GLOBAL_LIMIT && projectsInFlight.isEmpty()
+    internal fun idle() = permits.availablePermits() == globalLimit && projectsInFlight.isEmpty()
     internal fun inFlight(project: UUID) = projectsInFlight[project] ?: 0
 
     private fun enter(project: UUID): Boolean {
         var admitted = false
         projectsInFlight.compute(project) { _, count ->
             val current = count ?: 0
-            if (current < PROJECT_LIMIT) { admitted = true; current + 1 } else current
+            if (current < projectLimit) { admitted = true; current + 1 } else current
         }
         return admitted
     }

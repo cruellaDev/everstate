@@ -245,4 +245,25 @@ class HttpHardeningTest {
             pool.shutdownNow()
         }
     }
+
+    @Test fun permitConfigurationIsValidatedAndApplied() {
+        for ((global, project) in listOf(0 to 1, -1 to 1, 4 to 0, 4 to -1, 4 to 5))
+            assertThrows(IllegalArgumentException::class.java) { HttpHardening(authentication, ApiProblems(mapper), global, project) }
+        val project = java.util.UUID.randomUUID()
+        org.mockito.Mockito.`when`(authentication.authenticate("Bearer a")).thenReturn(ApiPrincipal(project, java.util.UUID.randomUUID()))
+        org.mockito.Mockito.`when`(authentication.authenticate("Bearer b")).thenReturn(ApiPrincipal(java.util.UUID.randomUUID(), java.util.UUID.randomUUID()))
+        val filter = HttpHardening(authentication, ApiProblems(mapper), 2, 1)
+        fun request(token: String) = MockHttpServletRequest("GET", "/v1/journal/installation/one")
+            .apply { addHeader("Authorization", "Bearer $token") }
+        val nested = MockHttpServletResponse()
+        val other = MockHttpServletResponse()
+        filter.doFilter(request("a"), MockHttpServletResponse(), jakarta.servlet.FilterChain { _, _ ->
+            assertEquals(1, filter.inFlight(project))
+            filter.doFilter(request("a"), nested, jakarta.servlet.FilterChain { _, _ -> fail<Unit>("Second request of a share of 1 admitted") })
+            filter.doFilter(request("b"), other, MockFilterChain())
+        })
+        problem(nested, 503, "SERVICE_BUSY")
+        assertEquals(200, other.status)
+        assertTrue(filter.idle())
+    }
 }

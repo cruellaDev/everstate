@@ -1,5 +1,7 @@
 # Project status
 
+2026-12-08 — TD-21 permits on PR76: `everstate.http.global-permits` (16) / `project-permits` (4), env `EVERSTATE_HTTP_*_PERMITS`, startup fails unless 1 ≤ project ≤ global. Per instance; no distributed quota/borrowing; pool unchanged. Local arm64 104/0; packaged-JAR env validation checked.
+
 2026-12-08 — TD-21 body receipt on PR75: total request-body receipt deadline `everstate.http.body-receipt-deadline` (default 30 s) for authenticated `/v1/journal` bodies, 408 `REQUEST_REJECTED` + `Connection: close`, permits released, no DB connection held. Worst case deadline + Tomcat idle timeout. Packaged JAR 1 byte/5 s: before still open after 101 s, after 408 at 36.1 s. NGINX path not re-measured.
 
 2026-12-08 — TD-24 / ADR 0003 (owner chose separate endpoints) on PR74: `POST …/checkpoint/verify` returns `VALID_SINCE_CHECKPOINT` (rows from the caller's trusted checkpoint to the pinned head re-hashed; earlier rows not) and `POST …/checkpoint/advance` returns a candidate that is trusted only once stored externally. Compare/integrity/export and `VALID` unchanged; 10,000-row budget per request, exhaustion = `LIMIT_EXCEEDED`. Local arm64 server suite 111/0. Still proposed, not implemented: first checkpoint for histories already past 10,000 versions (genesis-anchored chunked advance) and reconcile integration.
