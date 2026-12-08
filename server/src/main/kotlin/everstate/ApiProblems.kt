@@ -100,19 +100,19 @@ class ApiProblems(private val mapper: ObjectMapper) {
             .headers { if (status.value() == 401) it.set(HttpHeaders.WWW_AUTHENTICATE, "Bearer") }
             .body(problem(error, status))
 
-    fun write(request: HttpServletRequest, response: HttpServletResponse, error: ApiError) {
+    fun write(request: HttpServletRequest, response: HttpServletResponse, error: ApiError, status: HttpStatusCode = error.status) {
         if (response.isCommitted) return
         response.resetBuffer()
         response.setHeader(HttpHeaders.CONTENT_LENGTH, null)
         response.setHeader(HttpHeaders.CONTENT_DISPOSITION, null)
-        response.status = error.status.value()
+        response.status = status.value()
         response.contentType = MediaType.APPLICATION_PROBLEM_JSON_VALUE
         response.characterEncoding = "UTF-8"
         if (error == ApiError.UNAUTHORIZED) response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer")
         if (request.method != "HEAD") {
             val output = try { response.outputStream } catch (_: IllegalStateException) { null }
-            if (output != null) mapper.writeValue(output, problem(error))
-            else mapper.writeValue(response.writer, problem(error))
+            if (output != null) mapper.writeValue(output, problem(error, status))
+            else mapper.writeValue(response.writer, problem(error, status))
         }
     }
 }

@@ -95,3 +95,17 @@ Explicit, intentional behavior changes in PR64; no digest, schema, stored-row or
 `SET LOCAL` ends with the transaction, so pooled connections return with the server default (tested on every pool connection). Pool size (10) is unchanged; the per-project limit (4) keeps one stalled project below it.
 
 A 503 from an append is reported by the server only after rollback when it comes from these bounds, but a failure during commit or a lost response cannot be distinguished by the client, so the SDK keeps mapping every append 5xx to `UNKNOWN_OUTCOME`. Recovery is unchanged: replay the same command with the same key and body (tested: a timed-out append replayed after the lock is released is applied exactly once). No automatic retry was added.
+
+## Request body receipt deadline (TD-21, 2026-12-08, owner approved)
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `everstate.http.body-receipt-deadline` (env `EVERSTATE_HTTP_BODY_RECEIPT_DEADLINE`) | `30s` | Total time to receive an authenticated `/v1/journal` POST body, checked between reads |
+| Tomcat `connectionTimeout` (unchanged) | 60 s | Idle time between bytes, including while reading the body |
+
+When the deadline passes, the server answers **408** with code `REQUEST_REJECTED` (the existing mapping for other 4xx) and `Connection: close`. Nothing was executed, so the SDK reports `REQUEST_FAILED`, not `UNKNOWN_OUTCOME`.
+
+- **Bound.** The deadline is checked between reads, so a read that is already blocked still waits for the idle timeout. The worst case is deadline + idle timeout (90 s by default), down from unbounded for a client that keeps trickling bytes.
+- **Resources.** The request thread ends and both admission permits are returned. No database connection is held while the body is received (authentication uses a connection briefly, before the body). No timer or scheduled task is created.
+- **Direct vs proxy.** With direct connections this deadline applies. Behind the optional NGINX profile, NGINX buffers the whole body first (`proxy_request_buffering on`), so application permits are not held while a client trickles. NGINX's own `client_body_timeout 10s` is also an idle timeout, so the proxy connection itself is not bounded in total; NGINX's per-IP `limit_conn` caps it. The NGINX path was not re-measured in this change.
+- **Measured on the packaged JAR** (local arm64, default 30 s, a client sending 1 byte every 5 s): before the change the request was still open after 101 s; after it, 408 at 36.1 s.

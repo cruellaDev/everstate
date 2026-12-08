@@ -39,6 +39,7 @@ class HttpNetworkTest {
             registry.add("spring.datasource.url", postgres::getJdbcUrl)
             registry.add("spring.datasource.username", postgres::getUsername)
             registry.add("spring.datasource.password", postgres::getPassword)
+            registry.add("everstate.http.body-receipt-deadline") { "2s" }
         }
     }
     @LocalServerPort private var port: Int = 0
@@ -223,5 +224,34 @@ class HttpNetworkTest {
         // Closing the connections ends the blocked reads, and every path releases both permits.
         eventually("permits released after client close") { hardening.idle() }
         assertEquals(200, append(a, "a-0", 0).statusCode())
+    }
+
+    @Test fun tricklingBodyIsCutOffAtTheTotalReceiptDeadline() {
+        // TD-21 open part: a client that keeps sending one byte at a time is never idle, so only a total deadline ends it.
+        val token = key()
+        val project = projectOf(token)
+        val pool = dataSource.unwrap(com.zaxxer.hikari.HikariDataSource::class.java).hikariPoolMXBean
+        java.net.Socket("127.0.0.1", port).use { socket ->
+            socket.soTimeout = 10000
+            val output = socket.getOutputStream()
+            output.write(("POST /v1/journal HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\n" +
+                "Authorization: Bearer $token\r\nContent-Length: 1000\r\n\r\n{").toByteArray())
+            output.flush()
+            val start = System.nanoTime()
+            val trickle = Thread {
+                try { repeat(40) { Thread.sleep(250); output.write(' '.code); output.flush() } } catch (_: Exception) { }
+            }.also { it.start() }
+            eventually("admitted") { hardening.inFlight(project) == 1 }
+            // Receiving the body holds permits but no database connection.
+            assertEquals(0, pool.activeConnections)
+            val status = socket.getInputStream().bufferedReader().readLine()
+            val elapsed = seconds(start)
+            assertTrue(status.startsWith("HTTP/1.1 408"), status)
+            assertTrue(elapsed in 1.5..6.0, "cut off after $elapsed s")
+            trickle.interrupt()
+        }
+        eventually("permits released after deadline") { hardening.idle() }
+        // Normal requests are unaffected.
+        assertEquals(200, append(token, "after-deadline", 0).statusCode())
     }
 }
