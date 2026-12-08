@@ -182,4 +182,21 @@ class CheckpointVerificationTest {
         assertEquals(CheckpointVerification("VALID_SINCE_CHECKPOINT", 3, 3, 3, 3), result)
         assertEquals(CheckpointVerification("VALID_SINCE_CHECKPOINT", 3, 4, 3, 4), verify(trusted))
     }
+
+    /** Initial-checkpoint gap (ADR 0003): past 10,000 versions with no retained checkpoint, the API offers no trusted anchor. */
+    @Test fun noTrustedAnchorCanBeObtainedPastTheBudgetWithoutAnExistingCheckpoint() {
+        bulk(10050)
+        assertThrows(JournalConflict::class.java) { checkpoints.export(project, type, id) }
+        assertEquals("LIMIT_EXCEEDED", integrity.verify(project, type, id).status)
+        val head = jdbc.queryForObject("SELECT digest FROM journal_entries WHERE project_id=? AND version=10050", ByteArray::class.java, project)!!
+        // A genesis anchor (version 0, zero digest) is not accepted: suffix mode never re-hashes from the beginning.
+        assertThrows(InvalidRequest::class.java) { verify(Checkpoint(1, project, type, id, 0, "0".repeat(64))) }
+        // Anything not obtained from a verified export is only as good as its source: a digest read from the database
+        // "verifies" a suffix but proves nothing about the rows before it, and a guessed digest is refused.
+        assertEquals("CHECKPOINT_MISMATCH", verify(Checkpoint(1, project, type, id, 10050, "0".repeat(64))).status)
+        assertEquals("VALID_SINCE_CHECKPOINT", verify(Checkpoint(1, project, type, id, 10050, HexFormat.of().formatHex(head))).status)
+        // Appends are never refused because of the budget.
+        append(1)
+        assertEquals(10051L, jdbc.queryForObject("SELECT version FROM resource_heads WHERE project_id=?", Long::class.java, project))
+    }
 }
