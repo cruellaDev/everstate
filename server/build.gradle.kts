@@ -18,6 +18,9 @@ dependencyLocking {
     lockMode.set(LockMode.STRICT)
 }
 kotlin { jvmToolchain(21) }
+// Security patch overrides of Boot 4.2.0 BOM-managed versions (no Boot patch release manages them yet). Remove when a
+// Boot patch manages these or newer versions. Tomcat 11.0.29: official security-11.html fixes for <= 11.0.27.
+extra["tomcat.version"] = "11.0.29"
 dependencies {
     implementation("org.springframework.boot:spring-boot-starter-webmvc")
     implementation("org.springframework.boot:spring-boot-starter-jdbc")
