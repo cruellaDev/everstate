@@ -58,6 +58,18 @@ class JournalApi(private val journal: Journal, private val jdbc: JdbcTemplate,
                           @RequestBody checkpoint: Checkpoint): CheckpointComparison =
         checkpoints.compare(project(authenticatedProject), type, id, checkpoint)
 
+    @PostMapping("/{type}/{id}/checkpoint/verify")
+    fun verifySinceCheckpoint(@RequestAttribute("everstate.authenticatedProject", required = false) authenticatedProject: UUID?,
+                              @PathVariable type: String, @PathVariable id: String,
+                              @RequestBody checkpoint: Checkpoint): CheckpointVerification =
+        checkpoints.verifySince(project(authenticatedProject), type, id, checkpoint)
+
+    @PostMapping("/{type}/{id}/checkpoint/advance")
+    fun advanceCheckpoint(@RequestAttribute("everstate.authenticatedProject", required = false) authenticatedProject: UUID?,
+                          @PathVariable type: String, @PathVariable id: String,
+                          @RequestBody checkpoint: Checkpoint): CheckpointAdvance =
+        checkpoints.advance(project(authenticatedProject), type, id, checkpoint)
+
     @PostMapping("/reconcile")
     fun preview(@RequestAttribute("everstate.authenticatedProject", required = false) authenticatedProject: UUID?,
                 @RequestBody request: PreviewRequest): ReconciliationReport =

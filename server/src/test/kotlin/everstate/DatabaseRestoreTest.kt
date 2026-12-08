@@ -31,6 +31,8 @@ class DatabaseRestoreTest {
     @Autowired lateinit var journal: Journal
     @Autowired lateinit var reconciliation: Reconciliation
     @Autowired lateinit var mapper: ObjectMapper
+    @Autowired lateinit var checkpoints: Checkpoints
+    @Autowired lateinit var dataSource: javax.sql.DataSource
 
     private fun command(vararg args: String): String {
         val result = customer.execInContainer(*args)
@@ -74,5 +76,26 @@ class DatabaseRestoreTest {
         assertEquals(3, jdbc.queryForObject("SELECT count(*) FROM journal_entries WHERE project_id=?",
             Int::class.java, project))
         assertEquals("old|1|ACTIVE", sql("SELECT id,version,status FROM installations").trim())
+    }
+
+    @Test fun journalDatabaseRestoreIsDetectedByNewerExternalCheckpoint() {
+        // ADR 0003: a real pg_dump/pg_restore of the journal database to an older state.
+        val project = UUID.randomUUID()
+        jdbc.update("INSERT INTO projects(id) VALUES (?)", project)
+        repeat(2) { journal.append(project, AppendRequest("installation", "restored", it.toLong(), "r-$it", "SET", mapper.readTree("{}"))) }
+        val older = checkpoints.export(project, "installation", "restored")
+        fun ledger(vararg args: String) = ledger.execInContainer(*args).also { assertEquals(0, it.exitCode, it.stderr) }
+        ledger("pg_dump", "-U", ledger.username, "-d", ledger.databaseName, "-Fc", "-f", "/tmp/ledger.dump")
+        journal.append(project, AppendRequest("installation", "restored", 2, "r-2", "SET", mapper.readTree("{}")))
+        val newer = checkpoints.export(project, "installation", "restored")   // kept outside the database
+        dataSource.unwrap(com.zaxxer.hikari.HikariDataSource::class.java).hikariPoolMXBean.softEvictConnections()
+        ledger("pg_restore", "-U", ledger.username, "-d", ledger.databaseName, "--clean", "--if-exists", "--exit-on-error", "/tmp/ledger.dump")
+        dataSource.unwrap(com.zaxxer.hikari.HikariDataSource::class.java).hikariPoolMXBean.softEvictConnections()
+        // Restored history is internally consistent, so only the newer external checkpoint reveals the rollback.
+        assertEquals("VALID", Integrity(jdbc).verify(project, "installation", "restored").status)
+        assertEquals("ROLLBACK", checkpoints.verifySince(project, "installation", "restored", newer).status)
+        assertEquals("ROLLBACK", checkpoints.compare(project, "installation", "restored", newer).status)
+        assertEquals(CheckpointVerification("VALID_SINCE_CHECKPOINT", 2, 2, 2, 2),
+            checkpoints.verifySince(project, "installation", "restored", older))
     }
 }

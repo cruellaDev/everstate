@@ -74,6 +74,8 @@ class JournalApiTest {
             get("/v1/journal/installation/one/integrity"),
             get("/v1/journal/installation/one/checkpoint"),
             post("/v1/journal/installation/one/checkpoint/compare").contentType("application/json").content("{}"),
+            post("/v1/journal/installation/one/checkpoint/verify").contentType("application/json").content("{}"),
+            post("/v1/journal/installation/one/checkpoint/advance").contentType("application/json").content("{}"),
             post("/v1/journal/reconcile").contentType("application/json").content(snapshot),
             post("/v1/journal/reconcile/report").contentType("application/json").content(snapshot)
         )
@@ -338,5 +340,33 @@ class JournalApiTest {
         // The digest chain is unchanged by attribution.
         mvc.perform(get("/v1/journal/installation/one/integrity").header("Authorization", "Bearer $second"))
             .andExpect(status().isOk).andExpect(jsonPath("$.status").value("VALID"))
+    }
+
+    @Test fun checkpointSuffixVerificationHttpContract() {
+        val a = key(); val b = key()
+        mvc.perform(post("/v1/journal").header("Authorization", "Bearer $a").contentType("application/json").content(body))
+            .andExpect(status().isOk)
+        val checkpoint = mvc.perform(get("/v1/journal/installation/one/checkpoint").header("Authorization", "Bearer $a"))
+            .andExpect(status().isOk).andReturn().response.contentAsString
+        mvc.perform(post("/v1/journal").header("Authorization", "Bearer $a").contentType("application/json")
+            .content(body.replace("\"expectedVersion\":0", "\"expectedVersion\":1").replace("event-1", "event-2")))
+            .andExpect(status().isOk)
+        mvc.perform(post("/v1/journal/installation/one/checkpoint/verify").header("Authorization", "Bearer $a")
+            .contentType("application/json").content(checkpoint)).andExpect(status().isOk)
+            .andExpect(jsonPath("$.status").value("VALID_SINCE_CHECKPOINT"))
+            .andExpect(jsonPath("$.checkpointVersion").value(1)).andExpect(jsonPath("$.headVersion").value(2))
+            .andExpect(jsonPath("$.verifiedFromVersion").value(1)).andExpect(jsonPath("$.verifiedToVersion").value(2))
+        mvc.perform(post("/v1/journal/installation/one/checkpoint/advance").header("Authorization", "Bearer $a")
+            .contentType("application/json").content(checkpoint)).andExpect(status().isOk)
+            .andExpect(jsonPath("$.verification.status").value("VALID_SINCE_CHECKPOINT"))
+            .andExpect(jsonPath("$.candidate.version").value(2)).andExpect(jsonPath("$.candidate.schemaVersion").value(1))
+        // Compare keeps its meaning and shape.
+        mvc.perform(post("/v1/journal/installation/one/checkpoint/compare").header("Authorization", "Bearer $a")
+            .contentType("application/json").content(checkpoint)).andExpect(status().isOk)
+            .andExpect(jsonPath("$.status").value("MATCH_EXTENDED")).andExpect(jsonPath("$.integrityStatus").value("VALID"))
+        // Another project cannot use project A's checkpoint.
+        for (path in listOf("verify", "advance"))
+            mvc.perform(post("/v1/journal/installation/one/checkpoint/$path").header("Authorization", "Bearer $b")
+                .contentType("application/json").content(checkpoint)).andExpect(status().isBadRequest)
     }
 }
