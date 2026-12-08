@@ -15,12 +15,28 @@ Checked 2026-12-08 against official sources only (TD-25, architecture review P1-
 | Gradle | 8.14.8 | Previous major receives critical bug and security fixes only | 8.x: "until Gradle 10 ships" (no date); current major 9.x | https://gradle.org/releases/, feature lifecycle docs |
 | Flyway (OSS) | 12.11.0 (Boot-managed) | No support/EOL policy found on official pages read | No official date published | Redgate docs, flyway/flyway releases |
 | Testcontainers Java | 2.0.5 | No support policy published | No official date published | testcontainers-java releases, java.testcontainers.org |
-| PostgreSQL JDBC | 42.7.14 | Not researched in this pass | Not verified | — |
-| Tomcat (embedded) | 11.0.27 (Boot-managed) | Not researched in this pass | Not verified | — |
+| PostgreSQL JDBC (pgjdbc) | 42.7.14 (Boot-managed; released 7 October 2026) | SECURITY.md: "latest 42.x" gets security fixes, features, bug fixes; "all the other versions": security fixes upon request. Supports PostgreSQL 8.4+ and Java 8+ (download page) | No EOL policy or date published. **Current release 42.7.15 (23 November 2026) is a security release: "14 advisories, 8 with a CVE"; not adopted, see below** | https://jdbc.postgresql.org/, https://jdbc.postgresql.org/download/, https://github.com/pgjdbc/pgjdbc/blob/master/SECURITY.md |
+| Tomcat (embedded) | 11.0.27 (Boot-managed) | `whichversion.html`: 11.0.x "(Stable)", "the current focus of development", Java 17+; 10.1.x and 9.0.x also supported (9.0.x end of support no earlier than 31 March 2027) | No 11.0.x EOL date published (`tomcat-11.0-eol.html` 404). **Latest 11.0.29 (2026-11-13) fixes 10 CVEs listed as affecting ≤ 11.0.27; not adopted, see below** | https://tomcat.apache.org/whichversion.html, https://tomcat.apache.org/security-11.html |
 | NGINX | 1.30 (`1.30-alpine` digest) | 1.30.x is the current stable branch; older lines listed as legacy; no EOL policy published | No official date published | https://nginx.org/en/download.html |
 | Alpine (PostgreSQL/NGINX/helper bases) | 3.23 helper; PostgreSQL image on 3.24 | main repository typically supported 2 years | 3.23: 2027-11-01; 3.24: 2028-06-01 | https://alpinelinux.org/releases/ |
 | Ryuk | 0.12.0 | No release after 0.14.0 (2025-09); see supply-chain review | No official policy | Docker Hub tags |
 | Trivy | 0.77.0 | Not researched for support; pinned digest equals `latest` on 2026-12-08 | — | — |
+
+## Known newer security releases not adopted (owner decision needed)
+
+Recorded 2026-12-08 from the official pages above. Adoption is a dependency update outside the approved scope of this pass, so nothing was changed, and no NOT_AFFECTED status is claimed for any item.
+
+- **pgjdbc 42.7.15:** a security release ("14 advisories, 8 with a CVE"). The advisories were not analysed individually in this pass.
+- **Tomcat 11.0.29:** fixes the following, all listed as affecting versions up to 11.0.27.
+  - **Important:** CVE-2026-116600 (OWB memory leak), CVE-2026-116830 (HTTP/2 frame size DoS), CVE-2026-118028 (RewriteValve), CVE-2026-121649 (ExpiresFilter).
+  - **Moderate:** CVE-2026-95517 (EncryptInterceptor), CVE-2026-118436 (CGIServlet).
+  - **Low:** CVE-2026-106012, CVE-2026-116561, CVE-2026-117517, CVE-2026-118233 (memory leak on HTTP upgrade).
+  - A not-yet-released 11.0.30 lists a Critical (cluster TLS-PSK), affecting 11.0.28–11.0.29 only.
+  - **Configuration facts, not an applicability verdict:**
+    - `application.yml` enables neither HTTP/2 nor clustering.
+    - The source registers no RewriteValve, ExpiresFilter or CGIServlet, and has no OWB.
+    - `tomcat-embed-websocket` is on the runtime classpath (from the Boot starter) with no endpoints.
+- **Path to adopt:** a Spring Boot patch that manages these versions, or a reviewed version override, with a lock and verification-metadata refresh and full CI and supply-chain scans, per `supply-chain.md`.
 
 ## Selection and update rules
 
@@ -28,4 +44,4 @@ Checked 2026-12-08 against official sources only (TD-25, architecture review P1-
 - Patch updates follow `supply-chain.md`: lock/verification refresh from reviewed inputs, full CI, all scan scopes.
 - Review this table at least quarterly and whenever a pinned line approaches a published end date or a new major is released. Nearest published dates today: Kotlin 2.4 (2027-12-03) and Alpine 3.23 (2027-11-01).
 - SDK consumers need not match the server's Kotlin: the SDK is a Java 21 library whose runtime classpath has no Kotlin artifact, and the Kotlin example is compiled by its own isolated compiler configuration in the separate `sdk` build. The example uses 2.4.21 because it is the only line with a published support date, not because the server does.
-- Open follow-ups (TD-25): record pgjdbc and Tomcat policies; Gradle 9 adoption stays a separate follow-up (not approved).
+- Open follow-ups (TD-25): pgjdbc and Tomcat policies recorded 2026-12-08, and their newer security releases need an owner decision (above). Gradle 9 adoption stays a separate follow-up (not approved).
