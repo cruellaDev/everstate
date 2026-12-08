@@ -1,5 +1,7 @@
 # Project status
 
+2026-12-08 — Initial-checkpoint gap analysed (docs/architecture/initial-checkpoint-gap.md): the existing API cannot establish a first trusted checkpoint past 10,000 versions (no digest-bearing source, history lacks idempotency key/digests, version 0 rejected); pinned by a new CheckpointVerificationTest case. Alternatives A–E compared; recommendation: deferrable for Core Alpha with the early-checkpoint operating rule, unless imports of >10,000-version histories are expected. Nothing implemented.
+
 2026-12-08 — Upstream advisory review procedure added to supply-chain.md, first review recorded (docs/security/2026-12-08-upstream-advisory-review.md). Trivy and OSV both missed official Tomcat/pgjdbc/Jackson advisories. New open item: SDK Jackson 2.21.7 is in CVE-2026-110879's affected range (fixed 2.21.8; no polymorphic typing used; not applied, owner decision). Spring Framework/Boot advisory list not fully read.
 
 2026-12-08 — Release hardening: postgres:17-alpine digest f9cf3e1f → cc4e2396 (same PostgreSQL 17.12; base Alpine 3.24.4 → 3.25.0, 29 of 45 apk packages changed). Pinned Trivy, same DB, both platforms: H/C 40 → 26 (14 resolved, 0 introduced), coverage unchanged. Old data volume starts under the new image with identical rows, VALID integrity and checkpoint MATCH; server 113/0 incl. logical restore. See docs/reviews/2026-12-08-postgres-image-refresh.md.
