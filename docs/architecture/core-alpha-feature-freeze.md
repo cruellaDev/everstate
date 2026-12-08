@@ -2,6 +2,16 @@
 
 Status: criteria defined 2026-12-08 (owner-approved task). **Not a release approval.** No main merge, publication, release or deployment is approved. The PR #62 main-targeting draft stays Draft and Release Blocked. This document defines when the feature set can be frozen and when a commit can be named a Release Candidate (RC). It does not declare either.
 
+## 0. Freeze declaration (2026-12-08)
+
+**The Core Alpha feature freeze is declared at `c984fdd`** (`integration/core-alpha`, the merge of #74–#79), declared 2026-12-08 under the owner-approved release-hardening task. Section 1's criteria 1–4 were met on that SHA: hosted AMD64 Server 113 / SDK 19 tests with 0 failures, boot upgrade positive and negative, local ARM64 113/19 on an identical tree, Supply Chain classified as 121 inherited and 0 new occurrences, and Codex Code Review with no major issues.
+
+The freeze is **not** RC selection, release approval, main integration or publication.
+
+After the freeze, only these changes may land on `integration/core-alpha`: security patches, defect fixes, compatibility fixes, operational-stability fixes, verification (tests, CI, evidence) and documentation. A new product capability, API operation or data-format change (for example digest v2, a trusted bootstrap for the first checkpoint, or new SDK methods) needs the owner to lift or amend the freeze explicitly.
+
+Changes made under the freeze (2026-12-08): Tomcat 11.0.29 (#80), pgjdbc 42.7.15 (#81), PostgreSQL image digest refresh (#82), the upstream-advisory review procedure (#83), the initial-checkpoint analysis (#84), the independent-audit plan (#85) and the adoption rehearsal (#86). None adds a product feature.
+
 ## 1. Feature-freeze completion criteria
 
 The Core Alpha feature set is the following. After the freeze, nothing is added, only fixes for findings against it.
@@ -128,9 +138,20 @@ A commit on `integration/core-alpha` may be named RC only when all of the follow
 2. Every CI lane is green on that exact SHA, **including Supply Chain**. A red gate is not overridden; see TD-09's exit.
 3. Codex Code Review and **an executed Codex Security Review** are completed on that SHA, with findings fixed or dispositioned with evidence.
 4. Local ARM64 evidence exists for the same SHA.
-5. The owner has decided on the Tomcat 11.0.29 and pgjdbc 42.7.15 adoption.
+5. The owner has decided on the Tomcat 11.0.29 and pgjdbc 42.7.15 adoption. *(2026-12-08: both adopted in #80/#81 under the owner-approved hardening task.)*
 6. Release notes list the section 3, 5 and 6 limits.
 
 The independent audit (section 7) runs on the RC. Release additionally requires that audit and owner approval (TD-07).
 
-**Current assessment (2026-12-08):** the feature freeze becomes possible once #74–#78 and this document are merged with criteria 1–4 of section 1 met. **RC selection is not possible today.** Supply Chain CI is red (TD-09), no Security Review has executed (workspace access), and the Tomcat and pgjdbc decision is open.
+**Current assessment (2026-12-08, after the hardening PRs #80–#86):** the freeze is declared (section 0). **RC selection is still not possible.**
+
+| Item | Classification | Evidence and what remains |
+|---|---|---|
+| TD-09 supply chain | **Release-required, open** | The PostgreSQL refresh (#82) resolved 14 occurrences and introduced 0, leaving 107 unwaived occurrences / 50 IDs from external images, so the gate is still red. Tomcat/pgjdbc CVEs are not detected by Trivy; they are tracked by the advisory procedure (#83). Gates are not relaxed and no exception is added |
+| TD-10 security boundary | **Release-required, open** | No Security Review has executed: Codex Security Review is unavailable on the current plan, and no new paid workspace is approved. The required-gate status of that tool is an owner decision (independent-audit-plan.md) |
+| TD-07 independent review and owner approval | **Release-required, open** | Only agent reviews exist. The audit plan (#85) defines the scope; no contract or access is granted |
+| TD-21 admission/ingress | **Documented limit** | Per-project share, body-receipt deadline and timeouts are fixed. Several projects together can still fill one instance's global permits |
+| TD-24 initial checkpoint | **Deferrable, documented limit** (#84) | The existing API cannot produce a trusted first checkpoint past 10,000 versions. Rule: export a checkpoint before 10,000 versions. Becomes release-required only if the owner expects importing longer histories |
+| TD-25 runtime/security releases | **Resolved for Tomcat/pgjdbc, residual open** | Adopted 11.0.29 / 42.7.15. Still open: Tomcat CVE-2026-95517 (no fix) and CVE-2026-133325 (fixed in unreleased 11.0.30), both with unreachable code paths absent from the JAR; pgjdbc GHSA-hcjv-f5jh-r55v (Low, no fix); SDK jackson-databind 2.21.7 affected by CVE-2026-110879 (fix 2.21.8; owner decision) |
+
+Blockers stay open until their exit conditions are met with evidence. No item is closed, and no risk is accepted, without the owner.
