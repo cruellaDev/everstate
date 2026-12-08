@@ -1,0 +1,136 @@
+# Core Alpha feature freeze and release-candidate criteria
+
+Status: criteria defined 2026-12-08 (owner-approved task). **Not a release approval.** No main merge, publication, release or deployment is approved. The PR #62 main-targeting draft stays Draft and Release Blocked. This document defines when the feature set can be frozen and when a commit can be named a Release Candidate (RC). It does not declare either.
+
+## 1. Feature-freeze completion criteria
+
+The Core Alpha feature set is the following. After the freeze, nothing is added, only fixes for findings against it.
+
+| Area | Included | Reference |
+|---|---|---|
+| Journal | append (version/idempotency), history, project-scoped API keys | journal-api.md |
+| Integrity | full verification (`VALID`, 10,000-row budget), digest v1, legacy handling | journal-integrity.md, digest-format.md |
+| Checkpoints | export, compare, **suffix verify and advance** (ADR 0003) | checkpoints.md |
+| Recovery | reconcile preview/report with caller-declared completeness | reconciliation.md |
+| Errors and ingress | Problem Details codes, body/size limits, admission (configurable per-instance permits), body-receipt deadline | api-errors.md |
+| Attribution | writer key per new entry (ADR 0004 B, V7), not exposed | adr/0004 |
+| Operations | health liveness/readiness, packaged migrate/runtime split, optional local TLS proxy | health.md, local-tls-proxy.md |
+| SDK | JVM SDK for the existing operations, with no automatic retry | jvm-sdk.md |
+
+The freeze can be declared when all of the following hold.
+
+1. Every approved feature PR of the 2026-12-08 task (#74–#78 and this document) is merged into `integration/core-alpha` with merge commits. Each one needs green functional CI on its exact head and a completed Codex Code Review with every finding fixed or answered.
+2. Full CI has run on the final cumulative HEAD: Server (with JUnit evidence), JVM SDK, Quickstart, Container/Browser, Health and boot-upgrade (positive and negative). Supply Chain results on that HEAD must be classified as inherited versus new.
+3. A local ARM64 run of the server and SDK suites on the same HEAD, recorded separately from hosted AMD64.
+4. No open finding of a newly added feature is waved through. New findings go to the owning PR or to a debt row with an exit condition.
+
+## 2. Release-required versus deferred debt
+
+These classifications use only evidence already recorded in `TECHNICAL_DEBT.md`. Nothing here closes an item.
+
+**Required before RC selection or release.**
+
+| Item | Why it cannot be deferred | Exit |
+|---|---|---|
+| TD-09 supply-chain gate | 121 inherited external-image occurrences (51 IDs) keep Supply Chain CI red. No risk acceptance is approved | Gate green from upstream fixes, or an owner-approved policy outcome under ADR 0002 (not approved today) |
+| TD-10 security boundary | P0. No human or third-party security audit, and Codex Security Review has never executed (workspace access missing) | Executed Security Review on the RC and an independent audit (section 7) |
+| TD-07 independent review and owner approval | Agent reviews are not independent review | Human or third-party review and owner approval |
+| Newer upstream security releases (runtime-support.md) | Tomcat 11.0.29 fixes 10 CVEs listed as affecting our 11.0.27 (4 Important). pgjdbc 42.7.15 is a security release | Adopt through the supply-chain process, or an evidenced per-CVE applicability analysis. Owner decision |
+| Same-HEAD platform evidence | Hosted AMD64 and local ARM64 must name the same commit | Recorded per section 1 |
+
+**Deferred, with documented limits, not blocking the alpha feature freeze or RC.**
+
+| Item | Limit that remains true |
+|---|---|
+| TD-12 benchmark project lock; TD-13 Helm and advanced observability; TD-14 external KMS | Already deferred by owner |
+| TD-21 remainder | Several projects together can still fill one instance's global permits. Limits are per instance; no distributed quota (not approved). The receipt deadline is bounded at deadline + idle timeout, not a hard wall clock |
+| TD-22 low-severity hardening (SEC-003..008) | Each item needs its own fix or decision. Its row states it is not alpha-blocking individually |
+| TD-23 integrity-format robustness | Required before any **public format-stability claim** (alpha-release-gates: freeze the format only after cross-language vectors). Not required to freeze features |
+| TD-24 first checkpoint beyond 10,000 versions | Suffix verification needs an existing trusted checkpoint. Operators must export and retain one before 10,000 versions. The genesis-anchored chunked proposal awaits a decision |
+| TD-25 Gradle 9 | Not approved; Gradle 8.14.8 receives critical and security fixes until Gradle 10 |
+
+## 3. API and data compatibility guarantees (alpha)
+
+- **Additive API changes only during the alpha.** Existing endpoints keep their request/response shapes, status codes and error codes, as tested in JournalApiTest and ApiErrorsTest. New fields or endpoints may appear; clients must ignore unknown fields (the JVM SDK disables FAIL_ON_UNKNOWN_PROPERTIES).
+- **The meaning of `VALID` is fixed**: a full re-hash in one snapshot. `VALID_SINCE_CHECKPOINT` is a different, weaker statement and is never reported as `VALID`.
+- **Digest v1 and stored rows:**
+  - Existing entries and digests are never rewritten.
+  - Migrations are additive and checked by the boot-upgrade harness: Flyway prefix preserved, rows and writers unchanged, schema equal to a fresh install, plus a negative test.
+  - Digest v2 is not approved.
+- **Not guaranteed:**
+  - cross-language canonical-format stability (TD-23)
+  - wire compatibility across a future major API version
+  - the checkpoint JSON schema beyond `schemaVersion: 1`
+- **Documented behaviour changes, already owner-approved:**
+  - 400/413 for oversized numbers or payloads (N-1, N-4)
+  - 408 `REQUEST_REJECTED` when the body-receipt deadline passes
+  - 503 `SERVICE_BUSY` on a per-project share
+
+## 4. Supported environments
+
+Supported versions follow `runtime-support.md`: Java 21, PostgreSQL 17, Spring Boot 4.2.0, Tomcat and pgjdbc as pinned, and Gradle 8.14.8. Evidence platforms are hosted Ubuntu 24.04 AMD64 (CI) and local macOS ARM64 with OrbStack. They are reported separately, and one does not stand in for the other. Container images are pinned by digest. No production platform, orchestrator or cloud is supported.
+
+## 5. Operational limits
+
+- **Per instance:** 16 global and 4 per-project concurrent synchronous `/v1` requests (configurable, with 1 ≤ project ≤ global). DB pool 10. Append lock timeout 5 s; transaction timeout 30 s. Body receipt deadline 30 s plus up to the 60 s idle timeout. Body limit 2 MiB, with a normalized payload budget.
+- **Verification:**
+  - 10,000 rows per request.
+  - A resource past 10,000 versions has no full verification, export or reconcile. It needs rolling checkpoints kept externally.
+  - Appends are never refused.
+- **Admission and protection:** no rate limiting beyond the optional NGINX per-IP limits. NGINX is optional. No distributed quota and no SDK auto-retry.
+
+## 6. Limits of verification and security guarantees
+
+- **Digest chain:** the chain is unkeyed. A compromised runtime or DB administrator can write a forged but internally valid history. A checkpoint kept outside that boundary anchors the history **up to its own version**: a rollback below it, or a rewrite of any entry at or before it, is detected. Entries after the newest external checkpoint can still be rewritten consistently (digests recomputed) and pass full verification, compare (`MATCH_EXTENDED`) and suffix verification alike, until a later checkpoint is retained externally.
+- **Suffix verification:** it does not re-hash rows before the checkpoint.
+- **Advance:** its candidates are trusted only after the caller stores them externally.
+- **Writer attribution:** it identifies an API key, not a person or organization, and digest v1 does not cover it.
+- **What exists today:**
+  - agent-performed code reviews
+  - fresh-context agent security and architecture reviews
+  - automated scans
+- **What does not exist today:**
+  - an executed Codex Security Review
+  - a human or third-party security audit
+- No result is presented as a security certification.
+
+## 7. Independent audit scope (release blocker; contract and access not approved)
+
+An auditor engagement and repository access are not approved. The proposed scope below is for the owner to decide.
+
+1. **Authentication and tenant isolation:**
+   - API key hashing and lookup
+   - the per-project principal on every endpoint
+   - the composite FK for writer attribution
+2. **Ingress robustness:**
+   - parser limits and normalized-size budget
+   - admission and receipt deadline
+   - Problem Details leakage
+3. **Integrity:**
+   - digest v1 framing
+   - full and suffix verification
+   - checkpoint trust model and advance
+   - legacy handling
+   - concurrency and snapshot pinning
+4. **Database privileges:** migrate/runtime role separation, grants and upgrade path.
+5. **Supply chain:**
+   - lock and verification controls
+   - image pins
+   - the 121 inherited findings
+   - the Tomcat and pgjdbc security releases
+6. **SDK:** TLS, deadlines, error classification and no-retry semantics.
+
+## 8. Release Candidate selection criteria
+
+A commit on `integration/core-alpha` may be named RC only when all of the following hold.
+
+1. The feature freeze (section 1) has been declared on it, or on an ancestor with only fix commits after it.
+2. Every CI lane is green on that exact SHA, **including Supply Chain**. A red gate is not overridden; see TD-09's exit.
+3. Codex Code Review and **an executed Codex Security Review** are completed on that SHA, with findings fixed or dispositioned with evidence.
+4. Local ARM64 evidence exists for the same SHA.
+5. The owner has decided on the Tomcat 11.0.29 and pgjdbc 42.7.15 adoption.
+6. Release notes list the section 3, 5 and 6 limits.
+
+The independent audit (section 7) runs on the RC. Release additionally requires that audit and owner approval (TD-07).
+
+**Current assessment (2026-12-08):** the feature freeze becomes possible once #74–#78 and this document are merged with criteria 1–4 of section 1 met. **RC selection is not possible today.** Supply Chain CI is red (TD-09), no Security Review has executed (workspace access), and the Tomcat and pgjdbc decision is open.
