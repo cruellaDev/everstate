@@ -1,5 +1,7 @@
 # Project status
 
+2026-12-08 — Upstream advisory review procedure added to supply-chain.md, first review recorded (docs/security/2026-12-08-upstream-advisory-review.md). Trivy and OSV both missed official Tomcat/pgjdbc/Jackson advisories. New open item: SDK Jackson 2.21.7 is in CVE-2026-110879's affected range (fixed 2.21.8; no polymorphic typing used; not applied, owner decision). Spring Framework/Boot advisory list not fully read.
+
 2026-12-08 — Release hardening: postgres:17-alpine digest f9cf3e1f → cc4e2396 (same PostgreSQL 17.12; base Alpine 3.24.4 → 3.25.0, 29 of 45 apk packages changed). Pinned Trivy, same DB, both platforms: H/C 40 → 26 (14 resolved, 0 introduced), coverage unchanged. Old data volume starts under the new image with identical rows, VALID integrity and checkpoint MATCH; server 113/0 incl. logical restore. See docs/reviews/2026-12-08-postgres-image-refresh.md.
 
 2026-12-08 — Release hardening: pgjdbc 42.7.14 → 42.7.15 via Boot-supported `postgresql.version` property (14 GHSA advisories, 8 CVEs). JAR SHA-256 equals the jdbc.postgresql.org download and Central sha1. Local arm64 server 113/0; packaged JAR over TLS to PostgreSQL: verify-full with correct CA migrates, wrong CA refused, sslmode=require runtime uses TLSv1.3 for every TCP connection. GHSA-hcjv (no patched release) remains open.
