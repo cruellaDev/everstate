@@ -111,6 +111,8 @@ Compare is unchanged. Two endpoints were added with the same conventions as comp
 
 ### First checkpoint beyond 10,000 versions (not solved by suffix verification; proposal)
 
+Full analysis, comparison of alternatives and release impact: [initial-checkpoint-gap.md](../architecture/initial-checkpoint-gap.md).
+
 A resource that passed 10,000 versions before any checkpoint was exported can no longer get one. `export` needs full verification, which is budget-limited, and suffix verification needs an anchor. Operational guidance until decided: export and retain a checkpoint before a resource reaches 10,000 versions.
 
 **Minimal proposal (needs approval; it extends the response contract):** allow `advance` from the genesis anchor (version 0, the all-zero digest, a public constant that needs no trust), and allow a budget-bounded candidate below the head (`verifiedToVersion < headVersion`, stated explicitly, never reported as complete). The caller retains each candidate externally and repeats.

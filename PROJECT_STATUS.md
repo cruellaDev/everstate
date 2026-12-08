@@ -1,5 +1,19 @@
 # Project status
 
+2026-12-08 — Agent-based adoption rehearsal (not a human user test) at c984fdd from a fresh clone and two independent consumers: quickstart cold 81 s / warm 4 s to ready; both scenarios completed. Findings F1–F7 recorded in docs/reviews/2026-12-08-adoption-rehearsal.md, notably F3: snapshots that keep revoked rows always report REVOKED_OR_DELETED_PRESENT. Quickstart stale facts corrected; no feature implemented.
+
+2026-12-08 — Independent audit plan documented (docs/security/independent-audit-plan.md): target, threat model, trust boundaries, required areas/evidence, severity, blocking, re-verification and closure rules. Codex Security Review unavailable on Plus (no paid workspace created). Policy discrepancy for owner: TD-10 requires a 'separate Security Review' (no tool named) while the freeze RC criteria name Codex Security Review. No audit performed; TD-07/TD-10 unchanged.
+
+2026-12-08 — Initial-checkpoint gap analysed (docs/architecture/initial-checkpoint-gap.md): the existing API cannot establish a first trusted checkpoint past 10,000 versions (no digest-bearing source, history lacks idempotency key/digests, version 0 rejected); pinned by a new CheckpointVerificationTest case. Alternatives A–E compared; recommendation: deferrable for Core Alpha with the early-checkpoint operating rule, unless imports of >10,000-version histories are expected. Nothing implemented.
+
+2026-12-08 — Upstream advisory review procedure added to supply-chain.md, first review recorded (docs/security/2026-12-08-upstream-advisory-review.md). Trivy and OSV both missed official Tomcat/pgjdbc/Jackson advisories. New open item: SDK Jackson 2.21.7 is in CVE-2026-110879's affected range (fixed 2.21.8; no polymorphic typing used; not applied, owner decision). Spring Framework/Boot advisory list not fully read.
+
+2026-12-08 — Release hardening: postgres:17-alpine digest f9cf3e1f → cc4e2396 (same PostgreSQL 17.12; base Alpine 3.24.4 → 3.25.0, 29 of 45 apk packages changed). Pinned Trivy, same DB, both platforms: H/C 40 → 26 (14 resolved, 0 introduced), coverage unchanged. Old data volume starts under the new image with identical rows, VALID integrity and checkpoint MATCH; server 113/0 incl. logical restore. See docs/reviews/2026-12-08-postgres-image-refresh.md.
+
+2026-12-08 — Release hardening: pgjdbc 42.7.14 → 42.7.15 via Boot-supported `postgresql.version` property (14 GHSA advisories, 8 CVEs). JAR SHA-256 equals the jdbc.postgresql.org download and Central sha1. Local arm64 server 113/0; packaged JAR over TLS to PostgreSQL: verify-full with correct CA migrates, wrong CA refused, sslmode=require runtime uses TLSv1.3 for every TCP connection. GHSA-hcjv (no patched release) remains open.
+
+2026-12-08 — Release hardening: Tomcat 11.0.27 → 11.0.29 via Boot-supported `tomcat.version` property (no Boot 4.2.x patch exists). core/el/websocket aligned; new artifacts' SHA-256 match Maven Central sha512 for the same bytes (PGP signature not checked: no gpg). Runtime log `Apache Tomcat/11.0.29`; local arm64 server 113/0. CVE-2026-95517/-133325/-116600 code (cluster/tribes, OWB) absent from the packaged JAR.
+
 2026-12-08 — Core Alpha feature freeze declared at c984fdd (not RC, release or main approval). Post-freeze changes limited to security, defect, compatibility, stability, verification and docs. Release readiness re-evaluated: TD-07/09/10 release-required and open, TD-21/24 documented limits, TD-25 Tomcat/pgjdbc adopted with residual advisories. RC selection not possible.
 
 2026-12-08 — TD-25 on PR78: pgjdbc and Tomcat support policies recorded from official pages (no EOL dates published). Newer security releases not adopted (owner decision): pgjdbc 42.7.15 (14 advisories, 8 CVEs) and Tomcat 11.0.29 (10 CVEs listed for ≤ 11.0.27; CVE-2026-95517 not fixed by upgrade). No NOT_AFFECTED claimed.

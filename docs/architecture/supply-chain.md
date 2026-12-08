@@ -20,7 +20,7 @@ The authorized migration and cumulative draft preserve the all-scope HIGH/CRITIC
 |---|---|
 | Gradle | Wrapper 8.14.8, official distribution SHA-256 and separately checked wrapper JAR; no ambient Gradle in CI/container build |
 | JVM | Strict locks for all resolvable project configurations and buildscript classpath; SHA-256 verification of artifacts and metadata, including plugins/tests; Maven Central and Gradle Plugin Portal only |
-| Runtime dependencies | Boot4.2.0/Framework7.1.0, Jackson3.1.8, Tomcat11.0.27, pgjdbc42.7.14, Kotlin2.4.21 and Flyway12.11.0 from the Boot BOM; old per-library/buildscript forces removed. Independent SDK Jackson2 remains separately locked |
+| Runtime dependencies | Boot4.2.0/Framework7.1.0, Jackson3.1.8, Tomcat 11.0.29 (security override of the BOM property `tomcat.version`; see runtime-support.md), pgjdbc 42.7.15 (security override of the BOM property `postgresql.version`; see runtime-support.md), Kotlin2.4.21 and Flyway12.11.0 from the Boot BOM; old per-library/buildscript forces removed. Independent SDK Jackson2 remains separately locked |
 | Browser | Exact Playwright 1.55.1, committed npm lock with integrity values, npm ci --ignore-scripts, Node 22.23.5/npm 10.9.9; local installed Playwright downloads Chromium explicitly |
 | Images | Official Temurin 21 JDK/JRE, PostgreSQL 17, NGINX 1.30, Alpine 3.23 and Testcontainers Ryuk 0.12.0 pinned by multi-platform manifest digest; Dockerfiles/Compose/test helper configuration are inventory inputs |
 | CI | All external actions full-SHA pinned, contents:read, checkout persist-credentials:false, no shared dependency caches, no pull_request_target, schedules, PR-title interpolation, registry push, or signing credentials |
@@ -92,6 +92,32 @@ Historical Spring6.2 conditional matches required particular XSLT implicit-view 
 ## Update and exception procedure
 
 On each intentional dependency/image/action change, check upstream release/advisories and official hashes/tag refs/index descriptors; compare the smallest compatible fixed version, regenerate locks/verification only from reviewed inputs in a fresh cache, inspect diffs, run negative controls and full server/Compose/browser/proxy regression, and rerun all audit scopes. Record platform, DB metadata, HEAD and Codex review. Do not reuse an untrusted PR cache or execute a mutable downloaded script. Manual review is the update mechanism; no bot, schedule or autonomous updater is configured. Digest pins need deliberate refresh when a new security patch appears.
+
+## Upstream advisory review (added 2026-12-08)
+
+Scanners are not complete. Trivy and OSV.dev both returned nothing for Tomcat, pgjdbc and Jackson versions that official advisories list as affected (see `docs/security/2026-12-08-upstream-advisory-review.md`). So an empty scanner result never closes an advisory.
+
+- **When:** before RC selection, on every dependency or image change, and at least monthly while a release candidate is open.
+- **Sources (official, minimum set):**
+  - Java: OpenJDK vulnerability advisories and Adoptium releases
+  - Spring Framework/Boot: spring.io/security, complete list and per-CVE ranges
+  - Tomcat: security-11.html
+  - PostgreSQL: support/security
+  - pgjdbc: GitHub advisories
+  - Jackson 2 and 3: GitHub advisories
+  - Flyway: GitHub/Redgate
+  - each pinned official image's upstream (nginx.org, Alpine, Temurin, PostgreSQL)
+- **Record each item in a dated review document, with five separate fields:**
+  - detected by scanner (yes/no)
+  - listed in an official advisory
+  - impact determined (with the evidence) or undetermined
+  - fix version or configuration applied, or not
+  - the decision owner
+- **Rules:**
+  - "Undetermined" stays open. It is never treated as not affected.
+  - A determination needs evidence about the shipped artifact or its configuration, for example the absence of the vulnerable classes in the packaged JAR.
+  - The exception format below still applies to scanner findings.
+- **Scope of this procedure:** it adds evidence; it does not relax the scanner gate. It is a manual, documented review, not a new vulnerability-management system.
 
 An exception requires an exact identity/scope/version, expiry, notAffected status, linked primary advisory, analysis, compensating control, owner review and recheck trigger. Other review states (affected, fixed, mitigated, acceptedRisk, underInvestigation) never waive. An external-image exception is also bound to the scan `platform`, the scanner-observed platform image `imageId` and the single observed OS-package `userspaceArch`; it is not transferred across platforms or rebuilt images (ADR 0002 implementation). Never accept a vulnerable component simply because alpha is local. Recheck on code/config/dependency change, new advisory evidence or expiry. Unfixed applicable critical issues require maintained upstream remediation or an owner-approved architecture/version decision; do not silently accept risk. Scanner/database outages block the gate, not produce a pass.
 
