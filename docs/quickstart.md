@@ -1,6 +1,6 @@
 # Local quickstart
 
-Development only. Requires Java 21, Gradle 8.14.3, Docker Compose, Python 3, OpenSSL and curl.
+Development only. Requires Java 21 (set `JAVA_HOME` to a Java 21 JDK: with a newer default JDK the Gradle 8.14.8 wrapper fails with only the Java version as its message), Docker Compose, Python 3, OpenSSL and curl. The bundled Gradle wrapper is used; no system Gradle is needed.
 
 From repository root:
 
@@ -24,4 +24,4 @@ For the actual logical restore integration test run:
     cd server
     ./gradlew test --tests everstate.DatabaseRestoreTest
 
-Quickstart commands have not yet been executed end-to-end.
+These commands were executed end to end from a fresh clone on 2026-12-08 (agent rehearsal, macOS ARM64): `docs/reviews/2026-12-08-adoption-rehearsal.md`. The demo uses a modelled old snapshot; the SDK walkthrough performs a real customer-database restore.
