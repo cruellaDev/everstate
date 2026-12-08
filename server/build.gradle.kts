@@ -18,6 +18,9 @@ dependencyLocking {
     lockMode.set(LockMode.STRICT)
 }
 kotlin { jvmToolchain(21) }
+// Security patch overrides of Boot 4.2.0 BOM-managed versions (no Boot patch release manages them yet). Remove when a
+// Boot patch manages these or newer versions. pgjdbc 42.7.15: 14 advisories fixed (GHSA, 2026-11-23).
+extra["postgresql.version"] = "42.7.15"
 dependencies {
     implementation("org.springframework.boot:spring-boot-starter-webmvc")
     implementation("org.springframework.boot:spring-boot-starter-jdbc")

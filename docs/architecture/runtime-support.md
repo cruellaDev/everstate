@@ -15,7 +15,7 @@ Checked 2026-12-08 against official sources only (TD-25, architecture review P1-
 | Gradle | 8.14.8 | Previous major receives critical bug and security fixes only | 8.x: "until Gradle 10 ships" (no date); current major 9.x | https://gradle.org/releases/, feature lifecycle docs |
 | Flyway (OSS) | 12.11.0 (Boot-managed) | No support/EOL policy found on official pages read | No official date published | Redgate docs, flyway/flyway releases |
 | Testcontainers Java | 2.0.5 | No support policy published | No official date published | testcontainers-java releases, java.testcontainers.org |
-| PostgreSQL JDBC (pgjdbc) | 42.7.14 (Boot-managed; released 7 October 2026) | SECURITY.md: "latest 42.x" gets security fixes, features, bug fixes; "all the other versions": security fixes upon request. Supports PostgreSQL 8.4+ and Java 8+ (download page) | No EOL policy or date published. **Current release 42.7.15 (23 November 2026) is a security release: "14 advisories, 8 with a CVE"; not adopted, see below** | https://jdbc.postgresql.org/, https://jdbc.postgresql.org/download/, https://github.com/pgjdbc/pgjdbc/blob/master/SECURITY.md |
+| PostgreSQL JDBC (pgjdbc) | 42.7.15 (BOM property override of Boot 4.2.0's 42.7.14; no Boot patch manages it yet, 2026-12-08) | SECURITY.md: "latest 42.x" gets security fixes, features, bug fixes; "all the other versions": security fixes upon request. Supports PostgreSQL 8.4+ and Java 8+ (download page) | No EOL policy or date published. See advisory status below | https://jdbc.postgresql.org/, https://jdbc.postgresql.org/download/, https://github.com/pgjdbc/pgjdbc/blob/master/SECURITY.md, https://github.com/pgjdbc/pgjdbc/security/advisories |
 | Tomcat (embedded) | 11.0.27 (Boot-managed) | `whichversion.html`: 11.0.x "(Stable)", "the current focus of development", Java 17+; 10.1.x and 9.0.x also supported (9.0.x end of support no earlier than 31 March 2027) | No 11.0.x EOL date published (`tomcat-11.0-eol.html` 404). **Latest 11.0.29 (2026-11-13) lists 10 CVEs affecting ≤ 11.0.27 (9 fixed by the upgrade; CVE-2026-95517 requires leaving EncryptInterceptor); not adopted, see below** | https://tomcat.apache.org/whichversion.html, https://tomcat.apache.org/security-11.html |
 | NGINX | 1.30 (`1.30-alpine` digest) | 1.30.x is the current stable branch; older lines listed as legacy; no EOL policy published | No official date published | https://nginx.org/en/download.html |
 | Alpine (PostgreSQL/NGINX/helper bases) | 3.23 helper; PostgreSQL image on 3.24 | main repository typically supported 2 years | 3.23: 2027-11-01; 3.24: 2028-06-01 | https://alpinelinux.org/releases/ |
@@ -26,7 +26,14 @@ Checked 2026-12-08 against official sources only (TD-25, architecture review P1-
 
 Recorded 2026-12-08 from the official pages above. Adoption is a dependency update outside the approved scope of this pass, so nothing was changed, and no NOT_AFFECTED status is claimed for any item.
 
-- **pgjdbc 42.7.15:** a security release ("14 advisories, 8 with a CVE"). The advisories were not analysed individually in this pass.
+- **pgjdbc: adopted 42.7.15.** It fixes the 14 GitHub advisories published 2026-11-23 for versions up to 42.7.14.
+  - **CVE-backed:**
+    - High: CVE-2026-134841, -134842, -134843, -134844, -134845, -134848.
+    - Medium: CVE-2026-134846, -134847.
+  - **Without a CVE:** GHSA-5hpm-qxj5-h4ww (Medium); GHSA-79c7, -fpmr, -fxh3, -8f43, -52f2 (Low).
+  - **Not fixed by any release:** GHSA-hcjv-f5jh-r55v (Low, unbounded SSL certificate-file parsing on the client) is listed as affecting ≤ 42.7.15 with no patched version.
+    - Everstate reads no certificate file unless the operator sets `sslcert`, `sslrootcert` or a similar property in `DATABASE_URL`. That file is operator-controlled local input.
+    - The item is still open, not marked NOT_AFFECTED.
 - **Tomcat 11.0.29:** fixes the following, all listed as affecting versions up to 11.0.27.
   - **Important:** CVE-2026-116600 (OWB memory leak), CVE-2026-116830 (HTTP/2 frame size DoS), CVE-2026-118028 (RewriteValve), CVE-2026-121649 (ExpiresFilter).
   - **Moderate:** CVE-2026-95517 (EncryptInterceptor), CVE-2026-118436 (CGIServlet). **CVE-2026-95517 is not fixed by upgrading:** the advisory states "These vulnerabilities have not been addressed" and directs EncryptInterceptor users to TLS (1.2 until 11.0.30). Everstate configures no clustering or EncryptInterceptor.
