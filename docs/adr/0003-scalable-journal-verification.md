@@ -1,6 +1,6 @@
 # ADR 0003: Scalable journal verification (proposed)
 
-Status: **DIRECTION ACCEPTED (option 2, owner 2026-12-08); API contract below PROPOSED, not implemented.** Date: 2026-12-08. Debt: TD-24 (architecture review P1-2). Owner decision 2026-12-08: do **not** refuse appends beyond 10,000 versions.
+Status: **ACCEPTED for the separate verify/advance endpoints as implemented (owner 2026-12-08, second decision); reconcile integration and first-checkpoint bootstrap remain PROPOSED.** Date: 2026-12-08. Debt: TD-24 (architecture review P1-2). Owner decision 2026-12-08: do **not** refuse appends beyond 10,000 versions.
 
 ## Context
 
@@ -81,3 +81,38 @@ Clients that do not opt in never see a new value, so `VALID`, `MATCH` and `MATCH
 Approve the additive contract above: an opt-in `verification` field, a new `integrityStatus` value with version fields, and a new `advance` endpoint. Reconcile support comes in a later phase. Alternatives:
 - (b) a separate read-only endpoint for suffix verification, leaving compare untouched;
 - (c) defer, keeping documented alpha limits.
+
+## Implementation (2026-12-08, owner chose the separate-endpoint alternative)
+
+Compare is unchanged. Two endpoints were added with the same conventions as compare: `POST`, the resource path, the checkpoint JSON as the request body, the authenticated project, and a repeatable-read snapshot with a 30 s timeout.
+
+| Endpoint | Response |
+|---|---|
+| `POST /v1/journal/{type}/{id}/checkpoint/verify` | `CheckpointVerification`: `status`, `checkpointVersion`, `headVersion`, `verifiedFromVersion`, `verifiedToVersion`, `failedVersion`, `reason` |
+| `POST /v1/journal/{type}/{id}/checkpoint/advance` | `{ "verification": CheckpointVerification, "candidate": Checkpoint \| null }` |
+
+### Status values (verify)
+- **`VALID_SINCE_CHECKPOINT`:** the stored digest at `checkpointVersion` equals the supplied digest, and rows `checkpointVersion..headVersion` re-hash into one chain, starting from the anchor row's stored previous digest. `verifiedFromVersion`/`verifiedToVersion` state that range. **Rows before `checkpointVersion` are not re-hashed.**
+- **`CHECKPOINT_MISMATCH`:** the stored chain differs at the checkpoint version, or that row is missing or not digested.
+- **`ROLLBACK`:** the head is older than the checkpoint.
+- **`MISSING_RESOURCE`:** the resource does not exist.
+- **`INVALID`:** a row in the verified range failed; `failedVersion` and `reason` use the same reasons as integrity.
+- **`LIMIT_EXCEEDED`:** more than `Integrity.BUDGET` (10,000) rows would be hashed, counting the anchor row. This is never reported as valid.
+
+### Properties
+- **Trust:** the anchor is only ever the caller's checkpoint. The server stores nothing and trusts nothing it holds as an anchor.
+- **Candidates:** an `advance` candidate is the digest at the pinned head after `VALID_SINCE_CHECKPOINT`. It becomes a trusted checkpoint only when the caller stores it outside the journal database's trust boundary, exactly as with `export`. Its basis is the supplied anchor plus the verified suffix, not a full re-hash.
+- **Concurrency:** the snapshot pins `headVersion`. Appends after it are outside the result.
+- **Compatibility:** the full-verification response, the meaning of `VALID`, compare, export, digest v1 and stored rows are unchanged. `Integrity.verify` now delegates to the same loop with `base = 0` and the genesis digest; its results are byte-identical (all existing integrity tests pass unchanged). The SDK gained no method (it is optional); existing SDK calls are unaffected.
+- **Tests:**
+  - `CheckpointVerificationTest`: suffix valid; checkpoint at head; mismatch, rollback, missing resource and tenant binding; untrusted anchor gives no candidate; tamper inside the suffix and in the anchor row; prefix tamper missed by suffix mode but caught by full verification; a consistent full rewrite passes full verification but fails against the trusted checkpoint; more than 10,000 versions with rolling checkpoints; budget exhaustion; a concurrent append outside the pinned snapshot.
+  - `JournalApiTest.checkpointSuffixVerificationHttpContract` and the shared authentication list.
+  - `DatabaseRestoreTest.journalDatabaseRestoreIsDetectedByNewerExternalCheckpoint` (real `pg_dump`/`pg_restore`).
+
+### First checkpoint beyond 10,000 versions (not solved by suffix verification; proposal)
+
+A resource that passed 10,000 versions before any checkpoint was exported can no longer get one. `export` needs full verification, which is budget-limited, and suffix verification needs an anchor. Operational guidance until decided: export and retain a checkpoint before a resource reaches 10,000 versions.
+
+**Minimal proposal (needs approval; it extends the response contract):** allow `advance` from the genesis anchor (version 0, the all-zero digest, a public constant that needs no trust), and allow a budget-bounded candidate below the head (`verifiedToVersion < headVersion`, stated explicitly, never reported as complete). The caller retains each candidate externally and repeats.
+
+The guarantee equals rolling suffix verification across several snapshots. Each segment is hashed in its own snapshot, and earlier segments are not re-hashed at the end. That is weaker than one-snapshot full verification, so it must be reported with a distinct basis. Not implemented.
