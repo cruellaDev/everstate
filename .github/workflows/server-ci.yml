@@ -19,6 +19,18 @@ jobs:
           java-version: '21.0.13.1+2'
       - run: ./gradlew --no-daemon test
         working-directory: server
+      - name: Summarize test results
+        if: always()
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: python3 scripts/junit-summary.py "Server" server/build/test-results/test build/test-evidence/server
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: test-results-server-${{ github.event.pull_request.head.sha || github.sha }}
+          path: build/test-evidence/server
+          if-no-files-found: warn
+          retention-days: 30
   boot-upgrade:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -40,6 +52,10 @@ jobs:
       - run: ./server/gradlew -p server --no-daemon bootJar
       - run: ./server/gradlew -p sdk --no-daemon writeExampleClasspath
       - run: bash scripts/test-boot-upgrade.sh
+        env:
+          OLD_SERVER_JAR: work/boot35/server/build/libs/everstate-server.jar
+          NEW_SERVER_JAR: server/build/libs/everstate-server.jar
+      - run: bash scripts/test-boot-upgrade-negative.sh
         env:
           OLD_SERVER_JAR: work/boot35/server/build/libs/everstate-server.jar
           NEW_SERVER_JAR: server/build/libs/everstate-server.jar

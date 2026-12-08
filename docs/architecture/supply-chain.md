@@ -39,6 +39,7 @@ Action release mappings verified against official tag refs and Node24 action met
 - checkout v7.0.1 → `3d3c42e5aac5ba805825da76410c181273ba90b1`
 - setup-node v7.2.0 → `8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce`
 - setup-java v6.3.0 → `d1374f8ac74474200d16ef8ecee22c7ae7a51880`
+- upload-artifact v7.0.2 → `cf430e030ddbb5b0abf93d22962f4752f3646cd9` (test-result evidence only; sanitized JUnit XML without test stdout/stderr, 30-day retention, no secrets in scope)
 
 Hosted Ubuntu 24.04 runners must support those actions' Node24 runtime. Product Node remains 22. Browser binaries and apt packages installed by Playwright are an additional TLS/download/platform trust boundary; npm lock integrity does not attest Chromium or OS packages. No browser signature-verification claim is made. CI PR code can execute arbitrary build scripts, but receives no deployment secrets or persistent checkout credentials. Docker socket access is privileged: only isolated disposable runners and trusted local Docker environments are supported.
 

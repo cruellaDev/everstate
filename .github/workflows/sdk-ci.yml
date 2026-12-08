@@ -19,6 +19,18 @@ jobs:
           distribution: temurin
           java-version: '21.0.13.1+2'
       - run: ./server/gradlew -p sdk --no-daemon clean test writeExampleClasspath stageAudit
+      - name: Summarize test results
+        if: always()
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: python3 scripts/junit-summary.py "SDK" sdk/build/test-results/test build/test-evidence/sdk
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: test-results-sdk-${{ github.event.pull_request.head.sha || github.sha }}
+          path: build/test-evidence/sdk
+          if-no-files-found: warn
+          retention-days: 30
       - run: bash scripts/test-sdk-dependency-controls.sh
       - run: bash scripts/test-sdk-integration.sh
       - run: bash scripts/test-sdk-independent.sh
