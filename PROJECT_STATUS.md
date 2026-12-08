@@ -1,5 +1,7 @@
 # Project status
 
+2026-12-08 — Release hardening: postgres:17-alpine digest f9cf3e1f → cc4e2396 (same PostgreSQL 17.12; base Alpine 3.24.4 → 3.25.0, 29 of 45 apk packages changed). Pinned Trivy, same DB, both platforms: H/C 40 → 26 (14 resolved, 0 introduced), coverage unchanged. Old data volume starts under the new image with identical rows, VALID integrity and checkpoint MATCH; server 113/0 incl. logical restore. See docs/reviews/2026-12-08-postgres-image-refresh.md.
+
 2026-12-08 — TD-25 on PR78: pgjdbc and Tomcat support policies recorded from official pages (no EOL dates published). Newer security releases not adopted (owner decision): pgjdbc 42.7.15 (14 advisories, 8 CVEs) and Tomcat 11.0.29 (10 CVEs listed for ≤ 11.0.27; CVE-2026-95517 not fixed by upgrade). No NOT_AFFECTED claimed.
 
 2026-12-08 — CI evidence on PR77: Server and JVM SDK CI publish per-workflow tests/passed/failures/errors/skipped with head SHA in the job summary and upload sanitized JUnit XML (no test stdout/stderr) with `if: always()`; upload-artifact v7.0.2 SHA-pinned. Boot-upgrade negative test (V7 writer FK dropped after migration) must fail with 'Upgraded schema differs from a fresh install.'; verified locally on arm64.
