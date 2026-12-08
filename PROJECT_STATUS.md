@@ -14,6 +14,8 @@
 
 2026-12-08 — Release hardening: Tomcat 11.0.27 → 11.0.29 via Boot-supported `tomcat.version` property (no Boot 4.2.x patch exists). core/el/websocket aligned; new artifacts' SHA-256 match Maven Central sha512 for the same bytes (PGP signature not checked: no gpg). Runtime log `Apache Tomcat/11.0.29`; local arm64 server 113/0. CVE-2026-95517/-133325/-116600 code (cluster/tribes, OWB) absent from the packaged JAR.
 
+2026-12-08 — Core Alpha feature freeze declared at c984fdd (not RC, release or main approval). Post-freeze changes limited to security, defect, compatibility, stability, verification and docs. Release readiness re-evaluated: TD-07/09/10 release-required and open, TD-21/24 documented limits, TD-25 Tomcat/pgjdbc adopted with residual advisories. RC selection not possible.
+
 2026-12-08 — TD-25 on PR78: pgjdbc and Tomcat support policies recorded from official pages (no EOL dates published). Newer security releases not adopted (owner decision): pgjdbc 42.7.15 (14 advisories, 8 CVEs) and Tomcat 11.0.29 (10 CVEs listed for ≤ 11.0.27; CVE-2026-95517 not fixed by upgrade). No NOT_AFFECTED claimed.
 
 2026-12-08 — CI evidence on PR77: Server and JVM SDK CI publish per-workflow tests/passed/failures/errors/skipped with head SHA in the job summary and upload sanitized JUnit XML (no test stdout/stderr) with `if: always()`; upload-artifact v7.0.2 SHA-pinned. Boot-upgrade negative test (V7 writer FK dropped after migration) must fail with 'Upgraded schema differs from a fresh install.'; verified locally on arm64.
