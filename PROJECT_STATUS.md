@@ -1,5 +1,7 @@
 # Project status
 
+2026-12-08 — Release hardening: pgjdbc 42.7.14 → 42.7.15 via Boot-supported `postgresql.version` property (14 GHSA advisories, 8 CVEs). JAR SHA-256 equals the jdbc.postgresql.org download and Central sha1. Local arm64 server 113/0; packaged JAR over TLS to PostgreSQL: verify-full with correct CA migrates, wrong CA refused, sslmode=require runtime uses TLSv1.3 for every TCP connection. GHSA-hcjv (no patched release) remains open.
+
 2026-12-08 — Release hardening: Tomcat 11.0.27 → 11.0.29 via Boot-supported `tomcat.version` property (no Boot 4.2.x patch exists). core/el/websocket aligned; new artifacts' SHA-256 match Maven Central sha512 for the same bytes (PGP signature not checked: no gpg). Runtime log `Apache Tomcat/11.0.29`; local arm64 server 113/0. CVE-2026-95517/-133325/-116600 code (cluster/tribes, OWB) absent from the packaged JAR.
 
 2026-12-08 — TD-25 on PR78: pgjdbc and Tomcat support policies recorded from official pages (no EOL dates published). Newer security releases not adopted (owner decision): pgjdbc 42.7.15 (14 advisories, 8 CVEs) and Tomcat 11.0.29 (10 CVEs listed for ≤ 11.0.27; CVE-2026-95517 not fixed by upgrade). No NOT_AFFECTED claimed.
