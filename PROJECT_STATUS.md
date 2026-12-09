@@ -1,5 +1,7 @@
 # Project status
 
+2026-12-10 — Tomcat 11.0.29 → 11.0.30 (official release 2026-12-08; fixes CVE-2026-133325) through the existing BOM property; no Boot patch exists. Startup log shows Apache Tomcat/11.0.30. Local ARM64: server 114/114, boot upgrade positive and negative, pgjdbc TLS checks. CVE-2026-95517 stays open (no upstream fix).
+
 2026-12-08 — Agent-based adoption rehearsal (not a human user test) at c984fdd from a fresh clone and two independent consumers: quickstart cold 81 s / warm 4 s to ready; both scenarios completed. Findings F1–F7 recorded in docs/reviews/2026-12-08-adoption-rehearsal.md, notably F3: snapshots that keep revoked rows always report REVOKED_OR_DELETED_PRESENT. Quickstart stale facts corrected; no feature implemented.
 
 2026-12-08 — Independent audit plan documented (docs/security/independent-audit-plan.md): target, threat model, trust boundaries, required areas/evidence, severity, blocking, re-verification and closure rules. Codex Security Review unavailable on Plus (no paid workspace created). Policy discrepancy for owner: TD-10 requires a 'separate Security Review' (no tool named) while the freeze RC criteria name Codex Security Review. No audit performed; TD-07/TD-10 unchanged.
