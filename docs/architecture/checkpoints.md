@@ -24,3 +24,26 @@ Only MATCH and MATCH_EXTENDED establish consistency with the supplied trusted ch
 
 See ADR 0003 for statuses and limits.
 
+
+## Operating rules and the initial-checkpoint limit (2026-12-10)
+
+These rules restate the existing limit (TD-24, ADR 0003, `initial-checkpoint-gap.md`). They add no API behaviour, and no append limit.
+
+1. **Export a first checkpoint before a resource reaches 10,000 versions.** Full verification (`integrity`, `export`, `compare`) re-hashes at most 10,000 rows. Past that, `export` fails with `VERIFICATION_LIMIT_EXCEEDED`, and no other operation can produce a trusted first checkpoint.
+   - Appends continue regardless.
+   - Plan the export from your application, for example on registration and then periodically. Do not wait for the limit.
+2. **Store checkpoints independently.** Keep them outside the journal database, its backups and restores, and its administrators. For example, use the application's own storage under different credentials, or a write-once bucket.
+   - A checkpoint kept next to the journal, or restored together with it, protects nothing.
+   - Checkpoints are not signed. Integrity rests on where you keep them.
+3. **Roll forward with `advance`.**
+   - `advance` returns `{verification, candidate}`. The candidate becomes your new trust anchor **only after** you have stored it independently, under the same rules as the first checkpoint.
+   - Keep the previous checkpoint until the new one is safely stored. Keeping older ones as an audit trail is your choice.
+   - Advance well before the suffix since the last checkpoint reaches 10,000 rows. `verify`/`advance` read at most 10,000 rows per request and answer `LIMIT_EXCEEDED` beyond that.
+4. **Know what each result means.**
+   - `VALID_SINCE_CHECKPOINT` covers only the rows after the checkpoint. It is not `VALID`.
+   - Only `MATCH`/`MATCH_EXTENDED` from `compare` establish consistency with your stored checkpoint.
+5. **Long histories without a checkpoint.** A resource that already has more than 10,000 versions and no stored checkpoint cannot be brought under trusted verification with the current API.
+   - Reading a digest from the database and calling it a checkpoint is **not** trusted. It assumes the database is honest, which is what the checkpoint is meant to check.
+   - Treat such resources as unverifiable, and record that in your own risk register.
+   - Avoid creating them, for example by importing long histories without exporting a checkpoint early.
+6. **Follow-up design (not implemented).** A trusted bootstrap for long histories, such as resumable full verification or a segment scheme, is open work under TD-24. The alternatives are in `initial-checkpoint-gap.md`; the owner decides after the freeze.
