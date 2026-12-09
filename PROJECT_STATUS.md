@@ -1,5 +1,7 @@
 # Project status
 
+2026-12-10 — Technical-debt reconciliation after #88–#96: no TD status changed. TD-07/09/10 release-required and open; TD-21/24 documented limits; TD-25 residuals updated. RC selection is still not possible.
+
 2026-12-10 — Pre-publication review plan added (docs/security/pre-publication-review-plan.md): scope counts, review areas and methods, the publish-history vs fresh-snapshot decision. Nothing published, rewritten or deleted; no secret values copied.
 
 2026-12-10 — Product strategy and open-source direction compared with the repo docs; alignment proposal added (docs/proposals/2026-12-10-product-strategy-alignment.md, PROPOSED). README, vision and ROADMAP unchanged; licence and editions undecided.
