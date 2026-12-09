@@ -1,5 +1,7 @@
 # Project status
 
+2026-12-10 — F3 analysed: REVOKED/DELETED heads report any present snapshot row before the version/payload comparison. Consistent with the documented contract, so it is a documentation gap and a design limit, not a defect. reconciliation.md now states the snapshot-membership and reserved-operation semantics; a characterization test pins them. Alternatives (e.g. an optional presence field) are proposals only.
+
 2026-12-08 — Agent-based adoption rehearsal (not a human user test) at c984fdd from a fresh clone and two independent consumers: quickstart cold 81 s / warm 4 s to ready; both scenarios completed. Findings F1–F7 recorded in docs/reviews/2026-12-08-adoption-rehearsal.md, notably F3: snapshots that keep revoked rows always report REVOKED_OR_DELETED_PRESENT. Quickstart stale facts corrected; no feature implemented.
 
 2026-12-08 — Independent audit plan documented (docs/security/independent-audit-plan.md): target, threat model, trust boundaries, required areas/evidence, severity, blocking, re-verification and closure rules. Codex Security Review unavailable on Plus (no paid workspace created). Policy discrepancy for owner: TD-10 requires a 'separate Security Review' (no tool named) while the freeze RC criteria name Codex Security Review. No audit performed; TD-07/TD-10 unchanged.
