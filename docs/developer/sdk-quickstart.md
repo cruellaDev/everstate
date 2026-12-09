@@ -74,6 +74,34 @@ The integration proxy forwards an append to the actual packaged server and fully
 
 API failures expose stable codes and HTTP metadata through `SdkException`; unknown future codes and non-JSON proxy responses must not be treated as proof of an uncommitted append. Inspect the category before applying an application-specific policy. TLS uses normal certificate validation; no insecure certificate bypass is provided. Never print request payloads, keys or raw remote error bodies into application logs.
 
+## Build and consume the SDK in your own project (clarified 2026-12-10)
+
+The SDK is **not published** to Maven Central or any other registry, and no public coordinate exists. Build it from a checkout:
+
+```sh
+server/gradlew -p sdk stageAudit
+ls sdk/build/supply-chain/artifact
+# everstate-sdk-0.1.0-alpha-SNAPSHOT.jar  jackson-annotations-2.21.jar  jackson-core-<v>.jar  jackson-databind-<v>.jar
+```
+
+`sdk/build/supply-chain/artifact` holds exactly what a Java application needs: the thin SDK JAR plus its locked, checksum-verified runtime dependencies. `sdk/build/supply-chain/runtime-libraries.json` lists them.
+- Put all four JARs on your application classpath, or copy them into a local repository you control.
+- A Kotlin application also needs its own `kotlin-stdlib`. The SDK itself has no Kotlin dependency.
+- `sdk/build/example-libs` (from `writeExampleClasspath`) is the examples' classpath. It also contains Kotlin JARs that a Java application does not need.
+
+The SDK's Jackson line (2.x, `com.fasterxml.jackson`) is separate from the server's Jackson 3. If your application already uses Jackson 2, keep one version on the classpath, at least the SDK's locked version.
+
+## Checkpoint verify and advance are not in the SDK
+
+The SDK covers the operations that existed when it was written: `exportCheckpoint` and `compareCheckpoint`. Suffix verification and advance (`POST /v1/journal/{type}/{id}/checkpoint/verify` and `/checkpoint/advance`, ADR 0003) came later and have **no SDK methods**. Adding them is a new SDK API, which the feature freeze blocks; it is proposed in `docs/reviews/2026-12-10-developer-experience.md`. Until then, call them over HTTP with the same API key, sending the checkpoint JSON you stored:
+
+```sh
+curl --fail-with-body -sS -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  --data-binary @checkpoint.json "$BASE_URL/v1/journal/installation/device-42/checkpoint/verify"
+```
+
+Operating rules for checkpoints (create one before 10,000 versions, keep it independently, and replace it after an advance) are in `docs/architecture/checkpoints.md`.
+
 ## Verification boundaries
 
 SDK mock-HTTP tests cover malformed or oversized responses, future codes, proxy errors, timeouts and TLS rejection. The separate integration script covers real append/idempotency/conflicts/authentication/tenant isolation, integrity, reconciliation, reports, checkpoints, Java/Kotlin execution and the customer logical restore. A green SDK test suite is not a green supply-chain gate, proof of complete journal integrity, or approval for production exposure.
