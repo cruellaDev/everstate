@@ -1,5 +1,7 @@
 # Project status
 
+2026-12-10 — Tool-neutral Security Review policy proposal added (docs/security/security-review-policy-proposal.md), status PROPOSED. Current rules (TD-10, RC criterion 3 naming Codex Security Review) unchanged until owner approval. No Security Review or audit has been performed.
+
 2026-12-08 — Agent-based adoption rehearsal (not a human user test) at c984fdd from a fresh clone and two independent consumers: quickstart cold 81 s / warm 4 s to ready; both scenarios completed. Findings F1–F7 recorded in docs/reviews/2026-12-08-adoption-rehearsal.md, notably F3: snapshots that keep revoked rows always report REVOKED_OR_DELETED_PRESENT. Quickstart stale facts corrected; no feature implemented.
 
 2026-12-08 — Independent audit plan documented (docs/security/independent-audit-plan.md): target, threat model, trust boundaries, required areas/evidence, severity, blocking, re-verification and closure rules. Codex Security Review unavailable on Plus (no paid workspace created). Policy discrepancy for owner: TD-10 requires a 'separate Security Review' (no tool named) while the freeze RC criteria name Codex Security Review. No audit performed; TD-07/TD-10 unchanged.
