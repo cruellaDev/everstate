@@ -1,5 +1,7 @@
 # Project status
 
+2026-12-10 — Hosted CI not performed for #88–#96 (GitHub Actions billing block; 0 steps). Nothing merged. Local ARM64 rehearsal 4debb4b: server 115/115, SDK 19/19, all functional lanes pass (Health on retry). Local Supply Chain: 119 unwaived (+12, CVE-2026-136270 glibc in Temurin, newer DB) and a new SBOM-linkage failure for Tomcat 11.0.30 JARs (likely Java DB lag, unverified). Evidence: docs/reviews/2026-12-10-local-verification-and-ci-status.md.
+
 2026-12-10 — Technical-debt reconciliation after #88–#96: no TD status changed. TD-07/09/10 release-required and open; TD-21/24 documented limits; TD-25 residuals updated. RC selection is still not possible.
 
 2026-12-10 — Pre-publication review plan added (docs/security/pre-publication-review-plan.md): scope counts, review areas and methods, the publish-history vs fresh-snapshot decision. Nothing published, rewritten or deleted; no secret values copied.
