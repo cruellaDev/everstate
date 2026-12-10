@@ -99,3 +99,27 @@ Measured over the last 600 runs.
 - **Documentation-only PRs:** 21 of the last 100 changed only `.md` files, yet ran every lane (about 28 billed minutes each). Proposal: a path-scoped docs lane. Any non-doc change still triggers every lane, and the cumulative/final AMD64 verification stays mandatory before merge.
 - **Caching:** only Container and Supply Chain use any cache. Server, SDK, Quickstart and Health rebuild Gradle and Docker each run. Proposal: a Gradle cache keyed by lockfiles plus verification-metadata (integrity is still enforced by checksums) and a Docker layer cache. The gains are unmeasured.
 - **Artifact reuse:** Server and SDK upload artifacts, but no workflow downloads them. Each lane rebuilds the server JAR. Proposal: build once per head and pass the artifact with its sha256 so each lane verifies the hash. This changes lane coupling, so it needs a design review first.
+
+## Hosted CI after the billing block lifted (2026-12-11)
+- **Budget:** a $10 monthly budget was added, with a work target of $3 and a report threshold. Linux 2-core runners cost $0.006 per minute.
+- **Exact heads of #88 and #90–#96 (hosted AMD64):** Server, SDK, Quickstart, Container and Health succeeded. Supply Chain failed with **119 unwaived / 51 IDs**, identical on every head and identical to the local AMD64 set.
+  - Against the 107 baseline, the 12 new occurrences are all CVE-2026-136270 (glibc in the Temurin images).
+  - The documentation-only heads show the same set, so the cause is the shared base images, not these PRs.
+- **#89:** Health and Quickstart succeeded. Supply Chain failed again with "Packaged JARs absent from SBOM" for the Tomcat 11.0.30 JARs. The hosted run downloaded the current Java DB (2026-12-10 15:18Z).
+  - Its other lanes were cancelled on purpose. They will not rerun while the known cause remains.
+  - **#89 is not merged.** The integration candidate keeps Tomcat 11.0.29.
+- **Temurin rebuilt tags (2026-12-09):** libc6 was read from the dpkg status in the small image layers, without a full pull. It is still **2.43-2ubuntu2.7** for both 21-jre and 21-jdk on amd64 and arm64, so CVE-2026-136270 is **not fixed** in them. The fixed Ubuntu package is 2.43-2ubuntu2.8.
+- **#97 (concurrency plus Gradle cache):** cold, then a warm rerun of the cached lanes. One sample each:
+
+| Job | Cold | Warm |
+|---|---|---|
+| Server test | 226 s | 171 s |
+| Server boot-upgrade | 250 s | 128 s |
+| SDK | 239 s | 235 s (no gain: the SDK lane is dominated by Docker/server work) |
+| Quickstart | 136 s | 72 s |
+
+  - Billed minutes for these four jobs fall from 16 to 12, about 4 minutes saved per later head of the same PR.
+  - The first head of each PR stays cold, because the cache scope is per branch.
+  - Concurrency savings depend on how often heads are superseded and are not measured yet.
+- **Local candidate check (ARM64)** of the integration candidate (#88, #90–#96): server 115/115, SDK 19/19.
+- **Spend ledger up to this record:** 75 jobs, **307 billed minutes, about $1.84**, counted from job start and end times with each job rounded up to whole minutes. The status PR and the final cumulative run come on top.
