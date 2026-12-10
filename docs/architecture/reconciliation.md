@@ -36,3 +36,17 @@ Preview and exported report echo `snapshotContext`, `snapshotAssessment`, and `s
 These are caller assertions, never server-verified completeness or alignment. The watermark is an opaque evidence reference, not a journal sequence, timestamp filter, signed checkpoint, or historical lookup. Comparison still reads current journal heads in one repeatable-read transaction; that transaction does not make the customer snapshot atomic with the journal. If writes continue beyond a watermark, results may include expected timing divergence. An old restored snapshot is intentionally compared with newer journal evidence; its backup watermark alone does not establish coordination. Establish and retain independent capture/inventory evidence before recovery. No automatic reconstruction or external replay follows any result.
 
 Compatibility: old requests remain accepted with UNKNOWN defaults, but their missing-row classification changes to SNAPSHOT_ABSENCE_UNCONFIRMED. Exported recovery report `schemaVersion` is now 2. Dashboard deliberately uses UNKNOWN and displays the warning; API callers can supply assertions. Synthetic demos explicitly declare COMPLETE/QUIESCED because their writes are sequential and stopped before comparison. DatabaseRestoreTest performs a logical PostgreSQL backup/restore via pg_dump/pg_restore under controlled writes; other reconciliation fixtures use synthetic snapshots. PITR, WAL recovery, physical backup and failover are not covered.
+
+## Snapshot membership and revoked/deleted heads (clarified 2026-12-10)
+
+This section documents existing behaviour, pinned by `ReconciliationTest.revokedOrDeletedHeadReportsAnyPresentRowAndOnlyExactOperationNamesAreReserved`. Nothing in it changes behaviour.
+
+- **A snapshot entry means "this resource is present in the customer system".** Reconciliation knows nothing about the payload's own status fields. A row that the application keeps with `status: REVOKED` (soft delete, retained history) is still a present row.
+- **Reserved operation names.** If the journal head's `operation` is exactly `REVOKED` or `DELETED` (case-sensitive), the resource must be **absent** from the snapshot:
+  - When it is present, the result is `REVOKED_OR_DELETED_PRESENT`, **even if version and payload match the journal head**. `observedVersion`, `journalVersion` and `operation` are reported, so a reviewer can see whether the row is otherwise identical.
+  - When it is absent, there is no difference.
+- Any other operation name, including `revoked` in lower case, is an ordinary state and is compared by version and payload.
+- **Applications that retain revoked rows** should send only the rows they treat as active (for example `WHERE status <> 'REVOKED'`) under the same completeness assertion. If inactive rows must stay in the snapshot, expect one `REVOKED_OR_DELETED_PRESENT` per such row, and review it rather than ignoring the kind wholesale.
+- Why matching rows are still reported: Everstate cannot tell whether the application treats a retained row as inactive. Reporting it is the safe default when stale access may still be granted.
+
+Physical deletion, logical deletion, revocation, tombstones and history retention are not distinguished by the API. See `docs/reviews/2026-12-10-f3-reconciliation-semantics.md` for the analysis and the proposed alternatives, which need an owner decision and are not implemented.

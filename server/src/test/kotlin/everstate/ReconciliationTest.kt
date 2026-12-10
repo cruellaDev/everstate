@@ -50,6 +50,27 @@ class ReconciliationTest {
         assertTrue(report.differences.all { it.action == "REVIEW" })
     }
 
+    // F3 (2026-12-10): pins the documented contract. A snapshot entry means "present in the customer system";
+    // a REVOKED/DELETED journal head reports any present row, even with matching version and payload.
+    @Test fun revokedOrDeletedHeadReportsAnyPresentRowAndOnlyExactOperationNamesAreReserved() {
+        val project = UUID.randomUUID()
+        jdbc.update("INSERT INTO projects(id) VALUES (?)", project)
+        val active = mapper.readTree("""{"status":"ACTIVE"}""")
+        val revoked = mapper.readTree("""{"status":"REVOKED"}""")
+        fun record(id: String, version: Long, op: String, payload: tools.jackson.databind.JsonNode) =
+            journal.append(project, AppendRequest("installation", id, version, "$id-$version", op, payload))
+        record("soft", 0, "REGISTERED", active); record("soft", 1, "REVOKED", revoked)
+        record("gone", 0, "REGISTERED", active); record("gone", 1, "DELETED", revoked)
+        record("lower", 0, "REGISTERED", active); record("lower", 1, "revoked", revoked)
+        val report = reconciliation.compare(project, "installation", listOf(
+            SnapshotResource("soft", 2, revoked), SnapshotResource("lower", 2, revoked)),
+            SnapshotContext(SnapshotCompleteness.COMPLETE, SnapshotConsistency.QUIESCED))
+        assertEquals(mapOf("soft" to "REVOKED_OR_DELETED_PRESENT"), report.differences.associate { it.resourceId to it.kind })
+        val soft = report.differences.single()
+        assertEquals(2L, soft.observedVersion); assertEquals(2L, soft.journalVersion); assertEquals("REVOKED", soft.operation)
+        assertEquals(3, report.compared)
+    }
+
     @Test fun canonicalEqualityPreservesExactNumbersAndArrayOrder() {
         val project = UUID.randomUUID()
         jdbc.update("INSERT INTO projects(id) VALUES (?)", project)
