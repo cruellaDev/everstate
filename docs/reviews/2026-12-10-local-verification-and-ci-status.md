@@ -53,3 +53,49 @@
 - Hosted AMD64 CI, the cumulative hosted CI, merges and Codex review of a cumulative HEAD.
 - The Temurin refresh evaluation.
 - The TD/status reconciliation PR (prepared locally, not opened).
+
+## Maintenance-hold analysis (read-only, 2026-12-10)
+
+### Tomcat 11.0.30 SBOM linkage failure (#89)
+- **Packaged JARs:** `tomcat-embed-core`, `-el` and `-websocket` 11.0.30. None carries `pom.properties`. Each SHA-1 equals Maven Central's `.jar.sha1` (core `f67c0568…`, el `a2787afe…`, websocket `fa090885…`).
+- **Trivy Java DB used:** read directly and read-only from `trivy-java.db` (metadata UpdatedAt 2026-12-09T01:01Z, NextUpdate 2026-12-12T01:01Z).
+  - The newest 11.0.x indexed for all three artifacts is **11.0.29**. 11.0.30 is absent.
+  - A lookup by the packaged SHA-1s finds **no row**.
+  - Trivy therefore cannot name these JARs, so `server.cdx.json` has no Tomcat embed components. `check-supply-chain.py` correctly rejects the gap: every packaged JAR must appear as `name-version.jar`.
+- **Timing:**
+  - Central `.jar` Last-Modified 2026-12-03; the artifact `maven-metadata.xml` lastUpdated 2026-12-09 20:18 UTC.
+  - The upstream `aquasecurity/trivy-java-db` builds daily at 00:00 UTC (cron, README "Every day at 00:00"). Its 12-07 to 12-10 builds succeeded.
+  - The build is sourced from a separate `maven-index` repository, so a new release reaches the DB only after that index includes it.
+- **Hypothesis (unverified):** maven-index/Java DB indexing lag for 11.0.30. Recheck after a Java DB with UpdatedAt later than the index catching up. The locally cached DB is not refreshed until its NextUpdate (12-12).
+- **Not done, by decision:** no coverage exclusion, gate change, downgrade, exception or alternative SBOM.
+
+### CVE-2026-136270 (glibc)
+- **Advisory:** Ubuntu security tracker. Local privilege escalation via `OUTPUT_CHARSET` in AT_SECURE programs; Ubuntu priority High, CVSS 7.8.
+- **Fix:** 26.04 resolute fixed in **2.43-2ubuntu2.8**, published to resolute-security 2026-12-08 17:45 UTC.
+- **Pinned images:** `eclipse-temurin:21-jdk`/`21-jre` contain **2.43-2ubuntu2.7** on both platforms, so they are **affected**.
+- **Rebuilt tags:** the Docker Hub tags were last updated 2026-12-09 02:15 UTC (jre `deee19a1…`, jdk `e96f80a2…`), after the fix was published. The timing makes the fix plausible, but **this is not verified**. The packages were not inspected because no image was pulled, so the status is not FIXED.
+
+### Disk-cleanup candidates (nothing deleted)
+- **No running or stopped container references these images.**
+
+| Image | Size | Unique | Evidence relation |
+|---|---|---|---|
+| everstate-supply-audit:1796654024-13504 | 532 MB | 170 MB | **Cited** in docs/reviews/2026-12-08-sec-002-reproduction.md, so keep |
+| everstate:triage-amd64 | 511 MB | 171 MB | Triage only |
+| everstate-supply-audit:1796834108-52693 | 532 MB | 141 MB | Local ARM64 scan of 4debb4b; report kept in scratchpad sc-arm64 |
+| everstate-supply-audit:1796857288-60287 | 512 MB | 173 MB | Local AMD64 scan of 4debb4b; report kept in scratchpad sc-amd64 |
+| everstate-fl2-server / -migrate | 532 MB each | 141 MB each | Container-lane rehearsal |
+| everstate-health-62660-4378-server / -migrate | 532 MB each | 141 MB each | Health retry |
+
+- **Estimated reclaim** for the six non-cited images: **at least about 0.9 GB** (the sum of unique sizes). More only if the shared Temurin base layers become unreferenced, which is not measured.
+- **npm cache:** `~/.npm` 8.2 GB (`_cacache` 6.1 GB, `_npx` 2.1 GB). It is shared by every project, so the owner should decide.
+- **`tests/browser/test-results/`:** holds only `.last-run.json` (`passed`, no failures). It is untracked and not ignored. The evidence is already in the lane logs, so it is safe to remove, but it was not removed.
+- **Kept:** Gradle cache, the Trivy cache volume, and the boot35/final8757 worktrees. `eclipse-temurin:21-jre-alpine` is not referenced by Everstate and is out of scope.
+
+### CI cost proposals (no workflow changed)
+Measured over the last 600 runs.
+- **No workflow has concurrency or cancel-in-progress.** 56 runs were still running when a newer head of the same branch started. Proposal: `concurrency` per workflow and PR with `cancel-in-progress` for **pull_request only**. The final head always runs in full, so the exact-head guarantee is unaffected.
+- **Duplicate same-head runs:** 0 in the sample, so nothing to remove.
+- **Documentation-only PRs:** 21 of the last 100 changed only `.md` files, yet ran every lane (about 28 billed minutes each). Proposal: a path-scoped docs lane. Any non-doc change still triggers every lane, and the cumulative/final AMD64 verification stays mandatory before merge.
+- **Caching:** only Container and Supply Chain use any cache. Server, SDK, Quickstart and Health rebuild Gradle and Docker each run. Proposal: a Gradle cache keyed by lockfiles plus verification-metadata (integrity is still enforced by checksums) and a Docker layer cache. The gains are unmeasured.
+- **Artifact reuse:** Server and SDK upload artifacts, but no workflow downloads them. Each lane rebuilds the server JAR. Proposal: build once per head and pass the artifact with its sha256 so each lane verifies the hash. This changes lane coupling, so it needs a design review first.
