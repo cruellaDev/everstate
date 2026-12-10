@@ -1,5 +1,7 @@
 # Project status
 
+2026-12-10 — Developer experience (docs only): quickstart requirements table (F1); SDK build and consumption via stageAudit (F5); SDK gap for checkpoint verify/advance with an HTTP example (F4); new real-restore tutorial (F7), executed end to end against a fresh quickstart server (2 differences after the restore, 0 and VALID after the repair). F2/F4 API changes are proposals only.
+
 2026-12-10 — Advisory completion recorded (docs/security/2026-12-10-advisory-completion.md). Spring: all 458 official advisories matched against the lockfile, 0 affecting our versions. pgjdbc GHSA-hcjv: open with no fix; the readiness probe sets loginTimeout=0 (noted, not changed). Jackson 2.21.10 / 3.1.10 fixes are unreleased and stay open.
 
 2026-12-10 — F3 analysed: REVOKED/DELETED heads report any present snapshot row before the version/payload comparison. Consistent with the documented contract, so it is a documentation gap and a design limit, not a defect. reconciliation.md now states the snapshot-membership and reserved-operation semantics; a characterization test pins them. Alternatives (e.g. an optional presence field) are proposals only.

@@ -1,6 +1,13 @@
 # Local quickstart
 
-Development only. Requires Java 21 (set `JAVA_HOME` to a Java 21 JDK: with a newer default JDK the Gradle 8.14.8 wrapper fails with only the Java version as its message), Docker Compose, Python 3, OpenSSL and curl. The bundled Gradle wrapper is used; no system Gradle is needed.
+Development only.
+
+| Requirement | Supported | Notes |
+|---|---|---|
+| JDK running Gradle and the server | **Java 21** | The Gradle 8.14.8 wrapper cannot run on newer JDKs. On Java 25 the build stops with only `What went wrong: 25.0.2`, before any project code runs, so the build cannot pre-check this itself. Run `java -version` first, and set `JAVA_HOME` to a Java 21 JDK if it is not 21 |
+| Gradle | the bundled wrapper (8.14.8) | No system Gradle is needed |
+| Docker | Docker with Compose 2.24.4 or newer | |
+| Tools | Python 3, OpenSSL, curl | |
 
 From repository root:
 
@@ -23,5 +30,7 @@ For the actual logical restore integration test run:
 
     cd server
     ./gradlew test --tests everstate.DatabaseRestoreTest
+
+For a tutorial that backs up and **really restores** a separate customer database, then reviews the result with Everstate, see `docs/tutorials/real-restore.md`.
 
 These commands were executed end to end from a fresh clone on 2026-12-08 (agent rehearsal, macOS ARM64): `docs/reviews/2026-12-08-adoption-rehearsal.md`. The demo uses a modelled old snapshot; the SDK walkthrough performs a real customer-database restore.
