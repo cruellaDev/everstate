@@ -1,77 +1,128 @@
-# Security Review policy: tool-neutral proposal
+# Security Review policy (tool-neutral)
 
-**Status: PROPOSED (2026-12-10). Not in force until the owner approves it.** Until then the existing rules apply unchanged:
-- TD-10 requires a "separate Security Review".
-- The RC criteria in `core-alpha-feature-freeze.md` §8.3 require "an executed Codex Security Review".
-- TD-07 requires independent review and owner approval.
+**Status: APPROVED direction (owner, 2026-12-11; proposed in #94 on 2026-12-10).** The file keeps its original name so existing links stay valid.
 
-This document closes no gate, changes no TD status, and records no completed review. No Security Review or independent audit has been performed.
+This document defines what counts as review evidence. **It does not perform any review.** No Security-focused Review and no Independent Assessment has been performed.
 
-## 1. The discrepancy
+What it leaves unchanged:
+- **Technical debt.** TD-07, TD-09, TD-10 and every other item keep their status.
+- **Release Gate and supply-chain policy.** The Release Gate and the Hybrid supply-chain policy (ADR 0002) are unchanged.
+- **Approvals.** It accepts no risk and approves no RC, main merge or release.
 
-| Source | Requirement | Names a tool? |
+## 1. Why tool-neutral
+
+The RC criterion previously named one commercial product ("an executed Codex Security Review"), which is unavailable on the current plan (`independent-audit-plan.md` §1). This policy defines the requirement by **reviewer qualification, independence, target, method and evidence** instead of by product. It does not lower the assurance level: every former route still qualifies only if it meets §3 (see §8).
+
+## 2. Three verification tiers
+
+| Tier | Purpose | When | Counts as security review? |
+|---|---|---|---|
+| **1. Development Verification** | Correctness and regression evidence for each change | Every exact head | **No** |
+| **2. Security-focused Review** | Security review of the RC candidate and its artifacts | **Before RC selection**, on the candidate SHA | Yes, for RC (TD-10) |
+| **3. Independent Security and Architecture Assessment** | Independent assessment of security and architecture | **Before final release**, on the RC | Yes, for release (TD-07, with owner approval) |
+
+Tier 1 consists of:
+- exact-head CI, both hosted AMD64 and local ARM64 evidence;
+- a code review on the exact head (for example Codex Code Review; no specific product is required);
+- automated scans;
+- fresh-context agent reviews.
+
+Tier 1 is necessary at every stage but **never** satisfies Tier 2 or Tier 3. In particular, these do not count as an independent security review:
+- **agent reviews in the same authoring session**;
+- **general code reviews**;
+- **scanner output alone**.
+
+## 3. Reviewer qualification and independence
+
+| | Tier 2 Security-focused Review | Tier 3 Independent Assessment |
 |---|---|---|
-| TECHNICAL_DEBT TD-10 | "latest HEAD CI and separate Security Review required" | No |
-| alpha-release-gates.md | "incomplete independent Security Review" keeps TD-09/10 partial | No |
-| core-alpha-feature-freeze.md §8.3 | "Codex Code Review and an executed Codex Security Review" | **Yes: Codex** |
+| **Qualification** | Demonstrable application-security review experience relevant to the stack (HTTP services, Java/JVM, PostgreSQL, containers and supply chain). Recorded as role and relevant experience, without personal data beyond what the reviewer agrees to publish | Tier 2 qualification **plus** architecture-assessment experience for integrity and recovery systems |
+| **Independence** | Did not author the reviewed changes and was not part of the authoring session | Organisationally independent of the author: a human reviewer outside the authoring work or an external assessor. **An automated service does not qualify on its own** |
+| **Accepted routes** | (a) a qualified human reviewer who is not the author; (b) an external assessor; (c) an automated security-review service run on the exact SHA, **plus** triage of every finding by a qualified human who is not the author | (a) or (b) only. This matches TD-07's existing "human or third-party review" |
 
-Codex Security Review is not available on the current plan (`independent-audit-plan.md` §1), and no paid workspace is approved. Tying the gate to one commercial product makes RC impossible for a reason unrelated to security. Simply dropping the requirement would weaken the gate. The proposal keeps the assurance level and defines it by **outcome and evidence** instead of by product.
+**Owner approval:**
+- TD-07 additionally requires owner approval. A reviewer report is not owner approval.
+- The owner confirms that a reviewer meets this section **before** that reviewer's report is used for RC or release.
 
-## 2. Proposed policy
+## 4. Required content of a review (Tier 2 and Tier 3)
 
-A **Security Review** satisfies TD-10 and RC criterion 3 when all of the following hold.
-
-1. **Exact target.** It covers one exact `integration/core-alpha` commit SHA, the RC candidate, plus the packaged artifacts built from that SHA: server JAR, SDK JAR, image digests and SBOMs. A review of another SHA does not count. Commits after it need a delta review (§2.6).
-2. **Minimum scope.** Every area in `independent-audit-plan.md` §4:
-   - authentication and project isolation
-   - input bounds and admission
-   - error disclosure
-   - journal and digest integrity
-   - checkpoints
-   - reconciliation semantics
-   - database roles and migrations
-   - TLS/proxy
-   - SDK retry and TLS behaviour
-   - supply chain and images
-   - secrets in the repository and CI
-3. **Reviewer independence.** At least one of:
-   - (a) a human reviewer who did not author the reviewed changes;
-   - (b) an external auditor;
-   - (c) an automated security-review service run on the exact SHA, **plus** human triage of every finding by someone other than the author.
-
-   Agent reviews in the same authoring session, and code-correctness reviews (for example Codex Code Review), **do not** qualify by themselves. Which of (a)–(c) is acceptable for RC versus release is an owner choice. The release audit (TD-07) still requires (a) or (b).
-4. **Method evidence.** A dated report listing what was examined, how (manual review, tests, tooling with versions), what was out of scope, and the threat model it used (`independent-audit-plan.md` §3).
-5. **Finding disposition.** Every finding gets a severity (§5 of the audit plan) and one disposition:
-   - FIXED, with the commit and regression test;
-   - NOT_AFFECTED, with evidence about the shipped artifact;
-   - DEFERRED, with a debt row and an exit condition;
-   - RISK_ACCEPTED, by the owner only, in writing.
-
-   Critical and High findings block RC until FIXED, or until the owner accepts the risk in writing. This proposal does not pre-approve any acceptance.
-6. **Re-verification.**
+1. **Target.**
+   - One exact `integration/core-alpha` SHA, plus the artifacts built from it: server JAR, SDK JAR, image digests, SBOMs and the supply-chain manifest.
+   - A review of another SHA does not count.
+   - Commits after the reviewed SHA need a delta review (item 7).
+2. **Mandatory scope.** Every area in `independent-audit-plan.md` §4:
+   - authentication and project isolation;
+   - input bounds and admission;
+   - error disclosure;
+   - journal and digest integrity;
+   - checkpoints;
+   - reconciliation semantics;
+   - database roles and migrations;
+   - TLS and proxy;
+   - SDK retry and TLS behaviour;
+   - supply chain and images;
+   - secrets in the repository and CI.
+   
+   Tier 3 adds architecture, as described in `independent-audit-plan.md`.
+3. **Reviewer.** The reviewer's qualification and independence under §3, recorded as role and relevant experience.
+4. **Method.**
+   - A dated report: what was examined and how (manual review, tests, and tools with their versions).
+   - What was out of scope.
+   - The threat model used (`independent-audit-plan.md` §3).
+5. **Findings.** Each finding has an ID, a severity (`independent-audit-plan.md` §5), the affected component, the artifact or configuration it applies to, and evidence.
+6. **Disposition.** Exactly one per finding, as defined in §5.
+7. **Re-verification.**
    - Fixes are re-reviewed on the new exact SHA.
    - Commits between the reviewed SHA and the RC need a delta review of the changed security-relevant files.
-   - CI must be green on the final SHA, including Supply Chain.
-7. **Completion evidence.** In the repository:
-   - the report, the reviewer identity or role, the SHA, the artifact digests, the finding table with dispositions and re-verification links;
-   - owner sign-off recorded in PROJECT_STATUS.
+   - CI must be green on the final SHA, **including Supply Chain**.
+8. **Closure evidence**, kept in the repository:
+   - the report and the reviewer's role;
+   - the SHA and artifact digests;
+   - the finding table with dispositions;
+   - re-verification links;
+   - the owner's acknowledgement in PROJECT_STATUS.
 
-## 3. Differences from the current policy
+## 5. Finding dispositions and the Release Gate
 
-| Aspect | Current | Proposed |
+| Disposition | Requirement | Effect on the gate |
 |---|---|---|
-| Tool | Codex Security Review named for RC | Any reviewer or tool that meets §2.3 independence |
-| Independence | Implied by "separate" / "independent" | Stated explicitly; author-session agents excluded |
-| Target | "latest HEAD" / RC | Exact SHA plus artifact digests; delta review for later commits |
-| Findings | Fixed or dispositioned with evidence | Same, with four named dispositions; RISK_ACCEPTED is owner-only |
-| Evidence | Not specified | Report, finding table, re-verification links, owner sign-off |
-| Assurance level | — | Not lowered: Codex Security Review, if available, still qualifies under §2.3(c) with human triage |
+| FIXED | Fix commit, regression test, and re-verification on the new SHA | Clears the finding |
+| NOT_AFFECTED | Evidence about the **actually shipped artifact and its configuration**: the official advisory and the concrete missing precondition, exact package and version, subject digest, platform and configuration, reproducible evidence, reviewer, expiry and invalidation triggers (ADR 0002 criterion 4). For supply-chain findings, only through the existing exact-subject exception mechanism | Clears the finding only with that evidence |
+| DEFERRED | Medium: the owner's recorded decision with a compensating control (`independent-audit-plan.md` §6). Low/Info: a debt row with an exit condition | Medium/Low only. **Not available for Critical/High** |
+| RISK_ACCEPTED record | The owner's written decision, with scope, compensating controls, owner and expiry | **None.** A risk-acceptance record is kept separately from gate eligibility and never makes a gate pass |
 
-## 4. If approved
+**Rule for Critical and High findings:** they block RC selection and release until they are FIXED or evidenced NOT_AFFECTED.
 
-These edits would be made in a separate PR after approval:
-- `core-alpha-feature-freeze.md` §8.3 wording.
-- The TD-10 row text.
-- A pointer from `independent-audit-plan.md` §1.
+Using a risk acceptance for any gate would require a separate, owner-approved, reviewed policy change. ADR 0002 already records that the executable gate has no waiving path for `acceptedRisk`.
 
-TD-07, TD-10 and the existing RC gate remain open until the evidence exists.
+## 6. Order of steps
+
+1. **Designate the candidate SHA** under the feature-freeze rules.
+2. **Tier 1 on the candidate:**
+   - all CI lanes green, including Supply Chain;
+   - same-SHA local ARM64 evidence;
+   - a code review.
+3. **Tier 2 Security-focused Review** on the candidate SHA and its artifacts.
+4. **Fix and re-verify** (§4.7). A new SHA repeats Tier 1 and receives a delta review.
+5. **RC selection** under `core-alpha-feature-freeze.md` §8.
+6. **Tier 3 Independent Assessment** on the RC.
+7. **Fix and re-verify** again.
+8. **Owner final approval (TD-07).** A main merge and a release remain separate owner decisions.
+
+## 7. Supply chain
+
+The Hybrid supply-chain policy (ADR 0002, accepted 2026-12-08) is unchanged:
+- **Gate behaviour:** the fail-closed HIGH/CRITICAL gate, complete SBOM coverage, and exact-subject, time-limited, evidence-backed NOT_AFFECTED exceptions stay as they are.
+- **Status alone clears nothing.** A documented status (for example "waiting for an upstream fix") does not satisfy the gate.
+
+## 8. Differences from the previous wording, and conflict check
+
+| Aspect | Before | Now | Weaker? |
+|---|---|---|---|
+| Tool | "an executed Codex Security Review" for RC | Any route meeting §3. An automated service also needs non-author qualified human triage | No. The former automated route now needs more |
+| Independence | Implied by "separate" / "independent" | Explicit. Same-session agents and general code review are excluded | No |
+| Target | "latest HEAD" / RC | Exact SHA plus artifact digests, with a delta review for later commits | No |
+| Critical/High | "fixed or dispositioned with evidence" | FIXED or evidenced NOT_AFFECTED only. Risk acceptance and DEFERRED are excluded | No (stricter) |
+| Release audit (TD-07) | Human or third-party review and owner approval | Tier 3 routes (a)/(b) and owner approval | No |
+
+No conflict was found that would require relaxing an existing requirement. If one appears later, it is reported to the owner and not resolved by relaxing.
