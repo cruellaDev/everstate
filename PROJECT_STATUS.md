@@ -1,5 +1,11 @@
 # Project status
 
+2026-12-11 — Billing block lifted ($10 budget). Hosted exact-head CI: #88, #90–#96 green except Supply Chain (119 unwaived, +CVE-2026-136270 from the base images, same on every head). Merged #88, #90–#96 and #97 (concurrency + Gradle cache) into integration. **#89 (Tomcat 11.0.30) held**: SBOM-coverage failure persists with the current Trivy Java DB; Tomcat stays 11.0.29. Temurin rebuilt tags still ship libc6 2.43-2ubuntu2.7. Spend so far ≈307 billed min (≈$1.84). Evidence: docs/reviews/2026-12-10-local-verification-and-ci-status.md.
+
+2026-12-10 — Hosted CI not performed for #88–#96 (GitHub Actions billing block; 0 steps). Nothing merged. Local ARM64 rehearsal 4debb4b: server 115/115, SDK 19/19, all functional lanes pass (Health on retry). Local Supply Chain: 119 unwaived (+12, CVE-2026-136270 glibc in Temurin, newer DB) and a new SBOM-linkage failure for Tomcat 11.0.30 JARs (likely Java DB lag, unverified). Evidence: docs/reviews/2026-12-10-local-verification-and-ci-status.md.
+
+2026-12-10 — Technical-debt reconciliation after #88–#96: no TD status changed. TD-07/09/10 release-required and open; TD-21/24 documented limits; TD-25 residuals updated. RC selection is still not possible.
+
 2026-12-10 — Pre-publication review plan added (docs/security/pre-publication-review-plan.md): scope counts, review areas and methods, the publish-history vs fresh-snapshot decision. Nothing published, rewritten or deleted; no secret values copied.
 
 2026-12-10 — Product strategy and open-source direction compared with the repo docs; alignment proposal added (docs/proposals/2026-12-10-product-strategy-alignment.md, PROPOSED). README, vision and ROADMAP unchanged; licence and editions undecided.
