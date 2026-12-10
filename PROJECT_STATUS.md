@@ -1,5 +1,7 @@
 # Project status
 
+2026-12-10 — checkpoints.md gains operating rules: export a first checkpoint before 10,000 versions, store it independently, store an advance candidate before trusting it, and the verification limits for long histories without a checkpoint. TD-24 stays Partial; no append limit added.
+
 2026-12-10 — Developer experience (docs only): quickstart requirements table (F1); SDK build and consumption via stageAudit (F5); SDK gap for checkpoint verify/advance with an HTTP example (F4); new real-restore tutorial (F7), executed end to end against a fresh quickstart server (2 differences after the restore, 0 and VALID after the repair). F2/F4 API changes are proposals only.
 
 2026-12-10 — Advisory completion recorded (docs/security/2026-12-10-advisory-completion.md). Spring: all 458 official advisories matched against the lockfile, 0 affecting our versions. pgjdbc GHSA-hcjv: open with no fix; the readiness probe sets loginTimeout=0 (noted, not changed). Jackson 2.21.10 / 3.1.10 fixes are unreleased and stay open.
