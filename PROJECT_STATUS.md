@@ -1,5 +1,7 @@
 # Project status
 
+2026-12-10 — Product strategy and open-source direction compared with the repo docs; alignment proposal added (docs/proposals/2026-12-10-product-strategy-alignment.md, PROPOSED). README, vision and ROADMAP unchanged; licence and editions undecided.
+
 2026-12-10 — Tool-neutral Security Review policy proposal added (docs/security/security-review-policy-proposal.md), status PROPOSED. Current rules (TD-10, RC criterion 3 naming Codex Security Review) unchanged until owner approval. No Security Review or audit has been performed.
 
 2026-12-10 — checkpoints.md gains operating rules: export a first checkpoint before 10,000 versions, store it independently, store an advance candidate before trusting it, and the verification limits for long histories without a checkpoint. TD-24 stays Partial; no append limit added.
