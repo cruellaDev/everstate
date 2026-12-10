@@ -10,7 +10,7 @@ Checked 2026-12-08 against official sources only (TD-25, architecture review P1-
 | Kotlin (server) | 2.4.21 | Since 2.4.0, 18-month support window per release line (JVM stdlib) | 2.4 line: December 3, 2027 | https://kotlinlang.org/docs/releases.html |
 | Kotlin (SDK Kotlin example compiler/stdlib) | 2.4.21 (aligned 2026-12-08, TD-25) | Same published 18-month window | 2.4 line: December 3, 2027 | https://kotlinlang.org/docs/releases.html |
 | Jackson (server) | 3.1.8 | 3.1 is LTS: backports accepted for fixes; LTS kept open at least 2 years | "Open at least until end of February 2028" (not an EOL date) | https://github.com/FasterXML/jackson/wiki/Jackson-Releases |
-| Jackson (SDK) | 2.21.7 | 2.21 LTS: backports for CRITICAL fixes | "Open at least until end of January 2028" | same |
+| Jackson (SDK) | 2.21.9 (2026-12-10: from 2.21.7 for CVE-2026-110879, fixed 2.21.8, and CVE-2026-142548, fixed 2.21.9, per the official jackson-databind 2.21 release notes) | 2.21 LTS: backports for CRITICAL fixes | "Open at least until end of January 2028" | same |
 | PostgreSQL | 17 (image 17.12) | Major versions supported 5 years; minors at least quarterly | 17: final release November 8, 2029 | https://www.postgresql.org/support/versioning/ |
 | Gradle | 8.14.8 | Previous major receives critical bug and security fixes only | 8.x: "until Gradle 10 ships" (no date); current major 9.x | https://gradle.org/releases/, feature lifecycle docs |
 | Flyway (OSS) | 12.11.0 (Boot-managed) | No support/EOL policy found on official pages read | No official date published | Redgate docs, flyway/flyway releases |
