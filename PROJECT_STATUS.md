@@ -1,5 +1,7 @@
 # Project status
 
+2026-12-10 — Pre-publication review plan added (docs/security/pre-publication-review-plan.md): scope counts, review areas and methods, the publish-history vs fresh-snapshot decision. Nothing published, rewritten or deleted; no secret values copied.
+
 2026-12-10 — Product strategy and open-source direction compared with the repo docs; alignment proposal added (docs/proposals/2026-12-10-product-strategy-alignment.md, PROPOSED). README, vision and ROADMAP unchanged; licence and editions undecided.
 
 2026-12-10 — Tool-neutral Security Review policy proposal added (docs/security/security-review-policy-proposal.md), status PROPOSED. Current rules (TD-10, RC criterion 3 naming Codex Security Review) unchanged until owner approval. No Security Review or audit has been performed.
