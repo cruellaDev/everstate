@@ -1,6 +1,10 @@
 # Product strategy and open-source direction: alignment proposal
 
-**Status: PROPOSED (2026-12-10). Nothing here is applied to README, vision, ROADMAP or any strategy document.** The owner decides which edits to make, and when. The roadmap, licence and edition structure stay unchanged and undecided. Market fit is **unverified**.
+**Status: APPROVED direction (owner, 2026-12-11; proposed 2026-12-10).** Applied on 2026-12-11 to `README.md` and `docs/product/vision.md` using the owner's canonical wording (below), which replaces proposed edit 1. ROADMAP and the Core Alpha scope are unchanged. Licence, editions, publication timing and business model stay **undecided**. Market fit is **unverified**.
+
+**Canonical wording (owner, 2026-12-11):** "Everstate complements existing backup and disaster recovery solutions. It independently preserves submitted critical application state, verifies its integrity, and supports safe reconciliation and recovery after failures and database restores. Everstate does not replace general-purpose database backups or automatically restore application data."
+
+**Not applied:** the two supporting messages in §1 were not part of the 2026-12-11 approval and are not used in README or vision.
 
 ## 1. Agreed direction (source: owner, 2026-12-10)
 - **Name and tagline:** Everstate — "Your state survives." Principles: **Preserve. Verify. Recover.**
@@ -30,7 +34,7 @@
 | Community / design knowledge | Absent | Optional: a sentence in vision. CONTRIBUTING/governance are a publication-time decision |
 | Long-term vs current | Clear (Registry "not implemented") | Keep the separation |
 
-## 3. Proposed edits (for owner review; not applied)
+## 3. Proposed edits (historical; see the status above for what was applied)
 1. **README, "Product direction":** add the two supporting messages and one line: "Everstate complements backup and disaster-recovery tooling: it does not copy or restore your data; it preserves and verifies the state evidence needed to trust what was restored."
 2. **vision.md, new section "Independence principle":** "Everstate must not share the fate of the systems it protects: its journal and verification evidence should live in failure and trust domains (infrastructure, credentials, administrators, backup/restore paths) separate from the protected application. The local Compose setup does not establish this. Hash chains and checkpoints detect supported tampering. They do not protect against destruction of every copy or compromise of every administrator."
 3. **vision.md, new section "Open-source direction (unconfirmed)":** "Intended: an open-source core engine without artificially restricted safety features, with possible commercial offerings around operational convenience and professional support. Licence, editions and business model are undecided and unvalidated."

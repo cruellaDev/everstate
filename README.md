@@ -6,6 +6,14 @@ Everstate is an infrastructure project for preserving critical application state
 
 From software installations and agent registrations to licenses, payments, and distributed executions, Everstate aims to maintain trustworthy application state beyond the boundaries of primary databases. Important state matters during normal operation as well as after an incident.
 
+Everstate complements existing backup and disaster recovery solutions.
+
+It independently preserves submitted critical application state, verifies its integrity, and supports safe reconciliation and recovery after failures and database restores.
+
+Everstate does not replace general-purpose database backups or automatically restore application data.
+
+Two kinds of preservation are distinct: the journal preserves the **submitted application state** itself, while exported checkpoints and reports preserve the **verification evidence** needed to trust it. Everstate must not share the fate of the systems it protects: in production, both belong in failure and trust domains separate from the protected application (see [product vision](docs/product/vision.md#independence-principle)).
+
 ## Product direction
 
 | Concept | Role |
@@ -29,7 +37,7 @@ Trusted registrants, enforced authority/transition policies, agent public-key/ce
 
 ## Availability and production readiness
 
-The repository is currently **private**. Everstate aims for an open-source public release, but license selection and owner approval for publication are pending; it is not an already-public open-source product. Supply-chain findings and incomplete independent security review keep Alpha release/production gates blocked. Main integration, public release and production exposure require the existing approvals; functional CI does not replace them.
+The repository is currently **private**. The agreed direction is to publish the core engine as open source, without artificially restricting core safety features to paid tiers; any commercialisation would centre on operational convenience and professional support. License, editions, publication timing and business model are **undecided**, and owner approval for publication is pending; it is not an already-public open-source product. Supply-chain findings and incomplete independent security review keep Alpha release/production gates blocked. Main integration, public release and production exposure require the existing approvals; functional CI does not replace them.
 
 ## Start here
 

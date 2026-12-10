@@ -19,6 +19,22 @@ From software installations and agent registrations to licenses, payments, and d
 
 Application State Continuity is Everstate's product framing, not a claim of an established industry standard or official product category. Continuity is a direction with operational preconditions, not an unconditional availability, completeness or identity guarantee.
 
+## Relationship to backup and disaster recovery
+
+Everstate complements existing backup and disaster recovery solutions.
+
+It independently preserves submitted critical application state, verifies its integrity, and supports safe reconciliation and recovery after failures and database restores.
+
+Everstate does not replace general-purpose database backups or automatically restore application data.
+
+Everstate distinguishes two things it can preserve:
+- **Application state data:** submitted registration, change and revocation records in the independent journal.
+- **Verification evidence:** exported checkpoints and reconciliation/review reports that let an operator check the journal and a restored database later.
+
+## Independence principle
+
+Everstate must not share the fate of the systems it protects. In production, its journal and its verification evidence belong in **failure domains** (infrastructure, storage, backup and restore paths) and **trust domains** (credentials and administrators) separate from the protected application. The local Compose setup does not establish this separation. Hash chains and checkpoints detect supported forms of tampering; they do not protect against destruction of every copy or compromise of every administrator.
+
 ## Origin and scope
 
 The original problem was independently preserving installed agent/program registration state, checking its integrity and consistency against a trustworthy source of record, and retaining safe state management after server failures or database restores. Generalizing that problem does not reduce it to incident response alone. State must be worth trusting before an incident as well as afterward.
@@ -64,6 +80,13 @@ Record Integrity, State Authority, Identity Authenticity, State Completeness and
 
 ## MVP
 The v0.1 Core Alpha scope is unchanged: independent journal, idempotent versioned records, state comparison, recovery reports, dashboard, Docker, SDK, baseline integrity/security and logical restore tests. Start with installation and execution examples. No automatic repair or external replay. Two-Track development and existing release gates remain in force; broader philosophy does not add registry/identity features to v0.1 or alter APIs, schema or the modular monolith.
+
+## Open-source direction and community
+
+- **Agreed direction:** the core engine is published as open source, and core safety features are not artificially restricted to paid tiers.
+- **Potential commercialisation** would centre on operational convenience and professional support. It is unvalidated.
+- **Software, knowledge and community grow together:** the project intends to share technical knowledge about application-state continuity and to accumulate reference architectures for independent deployment and recovery.
+- **Undecided:** license, editions, publication timing and business model. This direction adds no feature to v0.1 and does not change the ROADMAP.
 
 ## Validation
 Problem existence and adjacent products are supported by preliminary research; direct willingness to pay is unverified. Measure actual quickstart runs, integrations and customer feedback. No production guarantees at this stage. The repository remains private; an open-source release is an objective, subject to license selection, owner/publication approval and security gates, not the current distribution status.
