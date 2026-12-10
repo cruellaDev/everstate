@@ -100,7 +100,7 @@ Scanners are not complete. Trivy and OSV.dev both returned nothing for Tomcat, p
 - **When:** before RC selection, on every dependency or image change, and at least monthly while a release candidate is open.
 - **Sources (official, minimum set):**
   - Java: OpenJDK vulnerability advisories and Adoptium releases
-  - Spring Framework/Boot: spring.io/security, complete list and per-CVE ranges
+  - Spring Framework/Boot: spring.io/security, complete list and per-CVE ranges (the complete list is in the site data `https://spring.io/page-data/security/page-data.json`, which needs no "Load more"; `scripts/spring-advisory-match.py` matches it against the server lockfile)
   - Tomcat: security-11.html
   - PostgreSQL: support/security
   - pgjdbc: GitHub advisories

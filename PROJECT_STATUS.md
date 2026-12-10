@@ -1,5 +1,7 @@
 # Project status
 
+2026-12-10 — Advisory completion recorded (docs/security/2026-12-10-advisory-completion.md). Spring: all 458 official advisories matched against the lockfile, 0 affecting our versions. pgjdbc GHSA-hcjv: open with no fix; the readiness probe sets loginTimeout=0 (noted, not changed). Jackson 2.21.10 / 3.1.10 fixes are unreleased and stay open.
+
 2026-12-10 — F3 analysed: REVOKED/DELETED heads report any present snapshot row before the version/payload comparison. Consistent with the documented contract, so it is a documentation gap and a design limit, not a defect. reconciliation.md now states the snapshot-membership and reserved-operation semantics; a characterization test pins them. Alternatives (e.g. an optional presence field) are proposals only.
 
 2026-12-10 — SDK jackson-databind/core 2.21.7 → 2.21.9 (latest 2.21 patch; fixes CVE-2026-110879 Critical and CVE-2026-142548). Lock and sha256 metadata cross-checked with Central. SDK 19/19, real-server SDK integration (incl. response loss / identical retry) and independent consumer passed locally. Fixes listed for unreleased 2.21.10 remain pending.
