@@ -16,7 +16,7 @@ Checked 2026-12-08 against official sources only (TD-25, architecture review P1-
 | Flyway (OSS) | 12.11.0 (Boot-managed) | No support/EOL policy found on official pages read | No official date published | Redgate docs, flyway/flyway releases |
 | Testcontainers Java | 2.0.5 | No support policy published | No official date published | testcontainers-java releases, java.testcontainers.org |
 | PostgreSQL JDBC (pgjdbc) | 42.7.15 (BOM property override of Boot 4.2.0's 42.7.14; no Boot patch manages it yet, 2026-12-08) | SECURITY.md: "latest 42.x" gets security fixes, features, bug fixes; "all the other versions": security fixes upon request. Supports PostgreSQL 8.4+ and Java 8+ (download page) | No EOL policy or date published. See advisory status below | https://jdbc.postgresql.org/, https://jdbc.postgresql.org/download/, https://github.com/pgjdbc/pgjdbc/blob/master/SECURITY.md, https://github.com/pgjdbc/pgjdbc/security/advisories |
-| Tomcat (embedded) | 11.0.29 (BOM property override of Boot 4.2.0's 11.0.27; no Boot patch manages it yet, 2026-12-08) | `whichversion.html`: 11.0.x "(Stable)", "the current focus of development", Java 17+; 10.1.x and 9.0.x also supported (9.0.x end of support no earlier than 31 March 2027) | No 11.0.x EOL date published (`tomcat-11.0-eol.html` 404). See advisory status below | https://tomcat.apache.org/whichversion.html, https://tomcat.apache.org/security-11.html |
+| Tomcat (embedded) | 11.0.30 (BOM property override of Boot 4.2.0's 11.0.27; released 2026-12-08; no Boot patch manages it yet, 2026-12-10) | `whichversion.html`: 11.0.x "(Stable)", "the current focus of development", Java 17+; 10.1.x and 9.0.x also supported (9.0.x end of support no earlier than 31 March 2027) | No 11.0.x EOL date published (`tomcat-11.0-eol.html` 404). See advisory status below | https://tomcat.apache.org/whichversion.html, https://tomcat.apache.org/security-11.html |
 | NGINX | 1.30 (`1.30-alpine` digest) | 1.30.x is the current stable branch; older lines listed as legacy; no EOL policy published | No official date published | https://nginx.org/en/download.html |
 | Alpine (PostgreSQL/NGINX/helper bases) | 3.23 helper; PostgreSQL image on 3.25 (refreshed 2026-12-08) | main repository typically supported 2 years | 3.23: 2027-11-01; 3.24: 2028-06-01; 3.25: 2028-11-01 | https://alpinelinux.org/releases/ |
 | Ryuk | 0.12.0 | No release after 0.14.0 (2025-09); see supply-chain review | No official policy | Docker Hub tags |
@@ -36,10 +36,10 @@ Recorded 2026-12-08 from the official pages above. Both releases were adopted (o
     - The item is still open, not marked NOT_AFFECTED.
 - **Tomcat: adopted 11.0.29** (PR "fix: Tomcat 11.0.29"). Of the 10 CVEs listed as affecting versions up to 11.0.27, 9 are fixed by the upgrade.
   - **CVE-2026-95517 (EncryptInterceptor)** is not fixed by any upgrade: the advisory says "These vulnerabilities have not been addressed".
-  - **CVE-2026-133325 (Critical, cluster TLS-PSK)** affects 11.0.28–11.0.29 and is fixed only in the unreleased 11.0.30.
+  - **CVE-2026-133325 (Critical, cluster TLS-PSK)** affects 11.0.28–11.0.29. **Fixed by adopting 11.0.30 (2026-12-10)**, which security-11.html lists as its only security fix.
   - **Evidence that these three cannot be reached:** the packaged `everstate-server.jar` contains no `org/apache/catalina/ha/`, `org/apache/catalina/tribes/` or `EncryptInterceptor` classes and no tribes, catalina-ha or OWB JARs. The same inventory covers CVE-2026-116600 (OWB).
   - **Present in the JAR, and fixed by 11.0.29:** CGIServlet, the rewrite valve, ExpiresFilter, `coyote/http2`, jaspic and `http11/upgrade`. Everstate configures none of them except HTTP/1.1.
-  - Recheck when 11.0.30 or a Boot patch is released.
+  - **2026-12-10: adopted 11.0.30** (released 2026-12-08). Startup log `Apache Tomcat/11.0.30`; the packaged JAR contains core/el/websocket 11.0.30 only. CVE-2026-95517 remains unaddressed upstream (code still absent from the JAR). Recheck at the next Tomcat or Boot patch release.
 - **Path to adopt:** a Spring Boot patch that manages these versions, or a reviewed version override, with a lock and verification-metadata refresh and full CI and supply-chain scans, per `supply-chain.md`.
 
 ## Selection and update rules
