@@ -1,6 +1,30 @@
 # Project status
 
-2026-12-10 — Tomcat 11.0.29 → 11.0.30 (official release 2026-12-08; fixes CVE-2026-133325) through the existing BOM property; no Boot patch exists. Startup log shows Apache Tomcat/11.0.30. Local ARM64: server 114/114, boot upgrade positive and negative, pgjdbc TLS checks. CVE-2026-95517 stays open (no upstream fix).
+2026-12-12 — Tomcat 11.0.29 → 11.0.30 (PR89; official release 2026-12-08; fixes CVE-2026-133325) through the existing BOM property; no Boot patch exists. Startup log shows Apache Tomcat/11.0.30. The hold is lifted: the Trivy Java DB built 2026-12-11 indexes the SHA-1s of tomcat-embed-core/el/websocket 11.0.30, and the hosted Supply Chain rerun on 5a413b8 no longer reports them as absent from the SBOM. The gate still fails on the same inherited 119 unwaived occurrences / 51 IDs as 8a04c85 (0 new, 0 resolved). CVE-2026-95517 stays open (no upstream fix).
+
+2026-12-11 — Documentation and policy alignment (owner-approved): product strategy applied to README/vision (#95 direction; canonical backup/DR wording; open-source core direction, licence undecided); tool-neutral three-tier Security Review policy approved (#94; risk-acceptance records never pass a gate); pre-publication plan reordered to review first (#96; method and licence undecided). Consistency fixes: TD-09 counts tied to SHAs (121 `1ea6272` / 107 `8fac17e` / 119 `8a04c85`), TD tally recomputed (15/5/3/3), ROADMAP Track A status. No TD status, gate or scope change. CI spend for the 2026-12-11 integration work, final: 89 jobs, 366 billed minutes ≈ $2.20 (per-job ceiling, $0.006/min); the 307-minute figure in the #98 record was interim.
+
+2026-12-11 — Billing block lifted ($10 budget). Hosted exact-head CI: #88, #90–#96 green except Supply Chain (119 unwaived, +CVE-2026-136270 from the base images, same on every head). Merged #88, #90–#96 and #97 (concurrency + Gradle cache) into integration. **#89 (Tomcat 11.0.30) held**: SBOM-coverage failure persists with the current Trivy Java DB; Tomcat stays 11.0.29. Temurin rebuilt tags still ship libc6 2.43-2ubuntu2.7. Spend so far ≈307 billed min (≈$1.84). Evidence: docs/reviews/2026-12-10-local-verification-and-ci-status.md.
+
+2026-12-10 — Hosted CI not performed for #88–#96 (GitHub Actions billing block; 0 steps). Nothing merged. Local ARM64 rehearsal 4debb4b: server 115/115, SDK 19/19, all functional lanes pass (Health on retry). Local Supply Chain: 119 unwaived (+12, CVE-2026-136270 glibc in Temurin, newer DB) and a new SBOM-linkage failure for Tomcat 11.0.30 JARs (likely Java DB lag, unverified). Evidence: docs/reviews/2026-12-10-local-verification-and-ci-status.md.
+
+2026-12-10 — Technical-debt reconciliation after #88–#96: no TD status changed. TD-07/09/10 release-required and open; TD-21/24 documented limits; TD-25 residuals updated. RC selection is still not possible.
+
+2026-12-10 — Pre-publication review plan added (docs/security/pre-publication-review-plan.md): scope counts, review areas and methods, the publish-history vs fresh-snapshot decision. Nothing published, rewritten or deleted; no secret values copied.
+
+2026-12-10 — Product strategy and open-source direction compared with the repo docs; alignment proposal added (docs/proposals/2026-12-10-product-strategy-alignment.md, PROPOSED). README, vision and ROADMAP unchanged; licence and editions undecided.
+
+2026-12-10 — Tool-neutral Security Review policy proposal added (docs/security/security-review-policy-proposal.md), status PROPOSED. Current rules (TD-10, RC criterion 3 naming Codex Security Review) unchanged until owner approval. No Security Review or audit has been performed.
+
+2026-12-10 — checkpoints.md gains operating rules: export a first checkpoint before 10,000 versions, store it independently, store an advance candidate before trusting it, and the verification limits for long histories without a checkpoint. TD-24 stays Partial; no append limit added.
+
+2026-12-10 — Developer experience (docs only): quickstart requirements table (F1); SDK build and consumption via stageAudit (F5); SDK gap for checkpoint verify/advance with an HTTP example (F4); new real-restore tutorial (F7), executed end to end against a fresh quickstart server (2 differences after the restore, 0 and VALID after the repair). F2/F4 API changes are proposals only.
+
+2026-12-10 — Advisory completion recorded (docs/security/2026-12-10-advisory-completion.md). Spring: all 458 official advisories matched against the lockfile, 0 affecting our versions. pgjdbc GHSA-hcjv: open with no fix; the readiness probe sets loginTimeout=0 (noted, not changed). Jackson 2.21.10 / 3.1.10 fixes are unreleased and stay open.
+
+2026-12-10 — F3 analysed: REVOKED/DELETED heads report any present snapshot row before the version/payload comparison. Consistent with the documented contract, so it is a documentation gap and a design limit, not a defect. reconciliation.md now states the snapshot-membership and reserved-operation semantics; a characterization test pins them. Alternatives (e.g. an optional presence field) are proposals only.
+
+2026-12-10 — SDK jackson-databind/core 2.21.7 → 2.21.9 (latest 2.21 patch; fixes CVE-2026-110879 Critical and CVE-2026-142548). Lock and sha256 metadata cross-checked with Central. SDK 19/19, real-server SDK integration (incl. response loss / identical retry) and independent consumer passed locally. Fixes listed for unreleased 2.21.10 remain pending.
 
 2026-12-08 — Agent-based adoption rehearsal (not a human user test) at c984fdd from a fresh clone and two independent consumers: quickstart cold 81 s / warm 4 s to ready; both scenarios completed. Findings F1–F7 recorded in docs/reviews/2026-12-08-adoption-rehearsal.md, notably F3: snapshots that keep revoked rows always report REVOKED_OR_DELETED_PRESENT. Quickstart stale facts corrected; no feature implemented.
 

@@ -21,7 +21,7 @@ Authoritative State Registry is a long-term capability, with no implementation v
 
 ## Two-track alpha development
 
-Track A investigates security/release readiness while Track B builds adoption features from the same PR54 baseline. This permits development, not weaker gates or residual-risk acceptance. Track A's policy ADR remains pending owner approval with no executable policy relaxation. The2026-12-07 approval explicitly permits actual supported Boot4 migration, implemented separately with old-data/API compatibility checks; Java21/PostgreSQL17 and v0.1 scope remain unchanged.
+Track A investigates security/release readiness while Track B builds adoption features from the same PR54 baseline. This permits development, not weaker gates or residual-risk acceptance. Track A's policy ADR (ADR 0002) was accepted for the Hybrid direction on 2026-12-08: evidence-based NOT_AFFECTED exceptions only, with no risk acceptance or other relaxation. The2026-12-07 approval explicitly permits actual supported Boot4 migration, implemented separately with old-data/API compatibility checks; Java21/PostgreSQL17 and v0.1 scope remain unchanged.
 
 Track B prioritizes a Spring-independent Java 21 SDK, executable Java/Kotlin installation and execution recovery examples, then bounded baseline health. SDK and health are separate stacked review units. Advanced probes/metrics/Helm stay v0.2. Outbox, CDC and Kafka integration remain design-only, not new required infrastructure.
 

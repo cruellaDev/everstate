@@ -5,6 +5,9 @@ on:
     branches: [main]
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   test:
     runs-on: ubuntu-24.04
@@ -17,6 +20,17 @@ jobs:
         with:
           distribution: temurin
           java-version: '21.0.13.1+2'
+          cache: gradle
+          cache-jdk: 'false'
+          cache-dependency-path: |
+            server/*.gradle.kts
+            server/*.lockfile
+            server/gradle/verification-metadata.xml
+            sdk/*.gradle.kts
+            sdk/*.lockfile
+            sdk/gradle/verification-metadata.xml
+      - name: Drop cached Gradle distributions (wrapper re-downloads and checks distributionSha256Sum)
+        run: rm -rf ~/.gradle/wrapper/dists
       - run: ./gradlew --no-daemon test
         working-directory: server
       - name: Summarize test results
@@ -47,6 +61,18 @@ jobs:
         with:
           distribution: temurin
           java-version: '21.0.13.1+2'
+          cache: gradle
+          cache-jdk: 'false'
+          cache-dependency-path: |
+            server/*.gradle.kts
+            server/*.lockfile
+            server/gradle/verification-metadata.xml
+            sdk/*.gradle.kts
+            sdk/*.lockfile
+            sdk/gradle/verification-metadata.xml
+            work/boot35/server/*.lockfile
+      - name: Drop cached Gradle distributions (wrapper re-downloads and checks distributionSha256Sum)
+        run: rm -rf ~/.gradle/wrapper/dists
       - run: bash scripts/verify-wrapper.sh && bash work/boot35/scripts/verify-wrapper.sh
       - run: ./work/boot35/server/gradlew -p work/boot35/server --no-daemon bootJar
       - run: ./server/gradlew -p server --no-daemon bootJar

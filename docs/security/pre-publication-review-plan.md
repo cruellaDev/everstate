@@ -1,0 +1,52 @@
+# Pre-publication review plan (private → public)
+
+**Status: APPROVED as a read-only review plan (owner, 2026-12-11; drafted 2026-12-10 in #96). The review itself has not been performed.** Nothing was published, deleted, rewritten or sent anywhere.
+- Publication needs owner approval, a licence decision (open), the Security-focused Review (TD-10) and the Independent Assessment (TD-07); see `security-review-policy-proposal.md`.
+- This plan lists what must be reviewed and how. **The publication method is decided only after the review (§3)**; preserving the full development history is evaluated first. Neither the method nor a licence is decided here.
+- Sensitive values found during the review must not be copied into reports. Record the location, type and a disposition only.
+
+## 1. Scope snapshot (counts only, collected 2026-12-10)
+| Item | Count |
+|---|---|
+| Commits across all refs | 296 |
+| Remote branches | 98 |
+| Pull requests (all states) | 94, including many review threads and bot comments |
+| Workflow runs | > 600 |
+| Stored Actions artifacts | 28 |
+| Tracked files at integration HEAD | 190 |
+| Distinct commit author addresses | 2, one of them not a noreply address (value not reproduced) |
+| Secret-scanning tools installed locally | none (gitleaks/trufflehog absent); GitHub secret scanning not reported for this private repository |
+
+## 2. Review areas
+| Area | What to check | Method | Exit evidence |
+|---|---|---|---|
+| Current source tree | Secrets, internal hostnames and paths, test keys, private notes, generated artifacts | Secret scanner over the working tree, plus a manual read of docs and scripts | Clean report, or each hit dispositioned |
+| Git history (all refs) | Secrets added then removed; large or binary files; deleted sensitive files | Scanner over full history (`--all`), plus a list of large or binary blobs | Per-hit disposition. Rewriting history is **not approved**; findings feed the §3 decision |
+| Commit metadata | Author/committer names and e-mails, signing | Distinct-identity list, reviewed privately | Owner decides whether exposure is acceptable or a fresh repository is needed |
+| PRs, reviews, comments | Pasted logs, keys, internal links, personal data, bot output, raw security findings | Export via the API and review privately | Disposition list |
+| CI logs and artifacts | Masked/unmasked secrets, environment dumps, test reports, SBOMs | Review retained logs and the 28 artifacts; check masking (`::add-mask::`) in the workflows | Disposition. Purging artifacts is an owner decision |
+| Test data | Synthetic data only; no real customer, device or person data | Read fixtures and scripts (`tests/`, `examples/`, `scripts/`) | Statement and evidence |
+| Secrets and credentials | Workflow secrets, local `.env`, keys in history | Scanner plus a workflow read. A real credential found anywhere, including history, is treated as exposed: record that rotation is required (location and type only) and report it to the owner at once. Rotation is an owner action | Rotation-need record and owner report |
+| Personal and customer data | None expected (development by the owner only) | As above | Statement |
+| Company-internal information | No employer code, data or names | Owner attestation plus a keyword review | Owner attestation |
+| Third-party copyright and licences | Dependency licences (from the SBOM), copied snippets, images and fonts in the dashboard, vendored files | Licence inventory from the SBOMs; read assets | Licence table compatible with the chosen licence |
+| Security review material | `docs/reviews`, `docs/security` (threat models, findings, unresolved advisories) | Decide what to publish and when: unresolved, exploitable details wait for fixes or coordinated disclosure | Publication decision per document |
+| Open vulnerabilities | TD-09 (119 occurrences / 51 IDs at `8a04c85`; 107 at `8fac17e`, 121 at `1ea6272`), open advisories (`2026-12-10-advisory-completion.md`) | Each needs a documented status before publication, and a `SECURITY.md` disclosure policy is needed. **A documented status does not satisfy the Release Gate**; the gate stays as defined in `core-alpha-feature-freeze.md` §8 | SECURITY.md plus a status table |
+
+## 3. Publication method: decided after the review (owner)
+The read-only review in §2 comes first. Its findings decide which method is appropriate. Options, in the order they are evaluated:
+
+| Option | Effect | Trade-off |
+|---|---|---|
+| A. Publish this repository with its full history (**evaluated first**) | Keeps the full development provenance: commits, PRs and reviews | Every historical commit, PR and comment becomes public. Appropriate only if the review finds nothing that must stay private. History rewriting is not approved |
+| B. New public repository from a reviewed snapshot (squashed) | Only reviewed content becomes public | Loses public provenance; the private repository stays as the archive. Considered if the review shows A is not appropriate |
+| C. A, after history hygiene | | Requires rewriting history, which is **not approved** |
+
+The method is **not decided** by this plan.
+
+## 4. Order of execution (each step needs owner approval when it is due)
+1. Install and pin a secret scanner (read-only use). Scan the tree and the full history, and review metadata, PRs, comments, CI logs, artifacts, test data, employer information and third-party licences (§2). Record findings without copying sensitive values. Report any credential that needs rotation.
+2. Owner reviews the findings and chooses the publication method (§3), evaluating A first.
+3. Licence decision (open), then LICENSE, NOTICE, SECURITY.md and CONTRIBUTING. Licence files are **not** added now.
+4. Security-focused Review and Independent Assessment closure (TD-10, TD-07). Decide which security documents to publish.
+5. Final owner sign-off, then change visibility. This plan does not perform that step.
