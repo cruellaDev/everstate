@@ -64,6 +64,6 @@ Owner decisions. They are not legal review, not an employer's confirmation, and 
 
 **Owner review.** The full human read is replaced by a risk-based owner review:
 - High-risk material is read in the original: the licence and publication files, the README, the product origin, the SEC-002 material, and the guarantees and limits.
-- Medium- and low-risk material is classified, with prior scan and agent-review evidence and a reproducible sample.
+- Medium- and low-risk material is classified, with prior scan and agent-review evidence and a reproducible sample. Sampling applies only to material whose prior coverage (automated scans **and** a recorded semantic review) is documented. Material the chosen publication method exposes without that coverage gets a full review before publication (Publication Gate item 5).
 
 Material the owner has not read is never recorded as owner-reviewed. The residual risk of classification and sampling is recorded with the review evidence.
