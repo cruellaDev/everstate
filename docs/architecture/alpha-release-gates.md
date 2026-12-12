@@ -12,7 +12,7 @@ Requires:
 2. The pre-publication blockers B1–B4 from the 2026-12-11 review resolved (B1 employer-IP attestation, B2 copyright attribution, B3 legal sufficiency of the licence and obligation readings, B4 the publication decision for unresolved security material; `docs/security/pre-publication-review-plan.md`), including the review of IP, personal data, confidential information and the publication suitability of security material.
 3. The Apache-2.0 licence (owner decision 2026-12-11) applied, with the required third-party notices. Not applied yet.
 4. A vulnerability-reporting policy (`SECURITY.md`).
-5. Reuse of the existing pre-publication evidence, plus a review of everything that changed in the published content since that evidence.
+5. Existing pre-publication evidence is reused only where it records what it covered (refs, history, PRs, comments, CI logs, artifacts). Everything the chosen publication method exposes that this evidence does not cover gets a full review, and later changes to the published content get a delta review. That evidence is not yet recorded in the repository.
 6. Tier 1 verification on the published SHA (exact-head CI and a code review). The Supply Chain result is recorded and disclosed. Publication distributes no artifact, so a red result does not block publication, but it is never described as passing.
 7. A clear statement that Everstate is in development and **not production ready**.
 8. A clear statement that **no Security-focused Review (Tier 2) and no Independent Assessment (Tier 3) has been performed**, for as long as that is true.
@@ -27,7 +27,7 @@ Requires:
 2. RC selection under `core-alpha-feature-freeze.md` §8.
 3. A Tier 2 Security-focused Review of that SHA and its artifacts (`docs/security/security-review-policy-proposal.md`), with the reviewer qualification and independence rules unchanged.
 4. Critical/High findings FIXED or evidenced NOT_AFFECTED only. Medium findings follow the existing policy.
-5. Release notes stating the verified scope and its limits, including that no Tier 3 Independent Assessment has been performed.
+5. Release notes stating the verified scope and its limits, including whether a Tier 3 Independent Assessment covers that SHA and its artifacts (and which), or that none has been performed.
 6. Owner release approval.
 
 Tier 3 is not an Alpha release requirement.
@@ -36,13 +36,14 @@ Tier 3 is not an Alpha release requirement.
 Required before Everstate officially supports production use or declares v1.0 stability. It may be brought forward when real customer data or a supported production pilot needs it.
 
 Requires:
-1. The Tier 3 Independent Security and Architecture Assessment (`docs/security/independent-audit-plan.md`).
-2. TD-07's exit condition.
-3. Production operational and security controls (the production part of TD-10).
-4. Verification of real outage and recovery behaviour.
-5. A defined assurance scope and supported production environments.
-6. The exit conditions of the related technical-debt items.
-7. Owner approval.
+1. Tier 1 on the exact production-readiness candidate SHA (every lane green, including full-scope fail-closed Supply Chain; same-SHA ARM64 evidence; code review) and a Tier 2 review of that SHA, or the delta review `security-review-policy-proposal.md` §4.7 allows from an earlier reviewed SHA. Evidence from an earlier Alpha SHA does not stand in for it.
+2. The Tier 3 Independent Security and Architecture Assessment (`docs/security/independent-audit-plan.md`).
+3. TD-07's exit condition.
+4. Production operational and security controls (the production part of TD-10).
+5. Verification of real outage and recovery behaviour.
+6. A defined assurance scope and supported production environments.
+7. The exit conditions of the related technical-debt items.
+8. Owner approval.
 
 ### Assurance difference (stated, not hidden)
 - Publication carries less independent assurance than the former single gate: public source has had no Tier 2 or Tier 3 review.
