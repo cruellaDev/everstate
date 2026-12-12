@@ -89,4 +89,4 @@ The v0.1 Core Alpha scope is unchanged: independent journal, idempotent versione
 - **Licence:** Apache-2.0 (applied 2026-12-12). **Undecided:** editions, publication timing and business model. This direction adds no feature to v0.1 and does not change the ROADMAP.
 
 ## Validation
-Problem existence and adjacent products are supported by preliminary research; direct willingness to pay is unverified. Measure actual quickstart runs, integrations and customer feedback. No production guarantees at this stage. The repository remains private; an open-source release is an objective, subject to license selection, owner/publication approval and security gates, not the current distribution status.
+Problem existence and adjacent products are supported by preliminary research; direct willingness to pay is unverified. Measure actual quickstart runs, integrations and customer feedback. No production guarantees at this stage. Source publication follows the Publication Gate (licence: Apache-2.0); it is not an official release, and no binaries or images are distributed.

@@ -1,6 +1,6 @@
 # Core Alpha feature freeze and release-candidate criteria
 
-Status: criteria defined 2026-12-08 (owner-approved task). **Not a release approval.** No main merge, publication, release or deployment is approved. The PR #62 main-targeting draft stays Draft and Release Blocked. This document defines when the feature set can be frozen and when a commit can be named a Release Candidate (RC). It does not declare either.
+Status: criteria defined 2026-12-08 (owner-approved task). **Not a release approval.** No main merge, publication, release or deployment is approved. The PR #62 main-targeting draft stays Draft and Release Blocked. Since 2026-12-12 a main merge is separate from a release: it follows the main-integration conditions in `alpha-release-gates.md` and still needs its own owner approval, which has not been given. This document defines when the feature set can be frozen and when a commit can be named a Release Candidate (RC). It does not declare either.
 
 ## 0. Freeze declaration (2026-12-08)
 

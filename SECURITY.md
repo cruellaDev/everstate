@@ -21,7 +21,9 @@ Include, where you can:
 
 ## What to expect
 
-This is a single-maintainer project. Reports are handled on a best-effort basis; there is no response-time commitment and no bug bounty. Confirmed issues are fixed under the project's existing severity rules (Critical and High findings block a release until fixed or shown not affected with evidence). Details of an unresolved vulnerability are published only after a fix and re-verification, or by agreement with the reporter.
+This is a single-maintainer project. Reports are handled on a best-effort basis; there is no response-time commitment and no bug bounty. Confirmed issues are fixed under the project's existing severity rules (Critical and High findings block a release until fixed or shown not affected with evidence). For vulnerabilities reported to the project privately, details are published only after a fix and re-verification, or by agreement with the reporter.
+
+Some internal security findings are included in this repository by the maintainer's decision, for example SEC-002 and SEC-003..008 (`docs/reviews/2026-12-08-security-review.md`, `docs/reviews/2026-12-08-sec-002-reproduction.md`) and the pgjdbc advisory material in `docs/security/`. Including them does not mean they are resolved; their status is stated there and in `TECHNICAL_DEBT.md`.
 
 ## Scope
 

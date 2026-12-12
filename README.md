@@ -27,9 +27,9 @@ Installed agents and software registrations remain representative initial use ca
 
 ## Current implementation and limits
 
-This migration branch uses supported Spring Boot4.2.0/Framework7.1.0 with Jackson3, Java21 and PostgreSQL17; the independent JVM SDK does not require Spring. See the [migration evidence and limits](docs/reviews/2026-12-07-spring-boot-migration.md). A successful migration test is not release approval.
+The current development line uses supported Spring Boot4.2.0/Framework7.1.0 with Jackson3, Java21 and PostgreSQL17; the independent JVM SDK does not require Spring. See the [migration evidence and limits](docs/reviews/2026-12-07-spring-boot-migration.md). A successful migration test is not release approval.
 
-The unreleased, self-hosted Alpha implementation exists on stacked development branches; it is not a shipped release or a claim that main is integrated. It includes a project-scoped journal/API-key boundary, versioned idempotent appends, history, digest-chain integrity checks, per-resource checkpoint export/comparison, reconciliation/review reports, dashboard, Java/Kotlin SDK, local recovery examples and bounded health checks.
+The unreleased, self-hosted Alpha implementation is developed on `integration/core-alpha`. `main` is the canonical public development source; integrating into it is not a release. It includes a project-scoped journal/API-key boundary, versioned idempotent appends, history, digest-chain integrity checks, per-resource checkpoint export/comparison, reconciliation/review reports, dashboard, Java/Kotlin SDK, local recovery examples and bounded health checks.
 
 An independent journal can preserve submitted registration, change and revocation events, support routine integrity checks and compare observed state on demand. Production failure/restore independence requires an appropriate deployment; a local Compose demo does not establish it. Delivery gaps and snapshot completeness remain caller responsibilities. Hash-chain verification does not establish agent identity, state authority, every missing event, or external-action success. Reports support review, not automatic repair or external side-effect replay.
 
@@ -44,7 +44,7 @@ Trusted registrants, enforced authority/transition policies, agent public-key/ce
 - Supply Chain gate: **BLOCKED**. 109 unwaived HIGH/CRITICAL occurrences / 45 IDs on `8888576` (hosted CI, 2026-12-12), all in third-party images and tools; see [release gates](docs/architecture/alpha-release-gates.md).
 - Known limits: [core-alpha-feature-freeze.md](docs/architecture/core-alpha-feature-freeze.md) §5–§6. Report vulnerabilities as described in [SECURITY.md](SECURITY.md).
 
-The repository is currently **private**; publication needs owner approval under the Publication Gate. The direction is an open-source core engine, without artificially restricting core safety features to paid tiers; possible commercialisation would centre on a managed cloud service, operational convenience and professional support. Editions, publication timing and business model are **undecided**. Main integration, an Alpha release and production use each require their own gate; functional CI does not replace them.
+Publishing the source needs owner approval under the Publication Gate. The direction is an open-source core engine, without artificially restricting core safety features to paid tiers; possible commercialisation would centre on a managed cloud service, operational convenience and professional support. Editions, publication timing and business model are **undecided**. Main integration, an Alpha release and production use each have their own conditions; functional CI does not replace them.
 
 ## Start here
 

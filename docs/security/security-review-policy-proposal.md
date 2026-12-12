@@ -22,7 +22,7 @@ The RC criterion previously named one commercial product ("an executed Codex Sec
 | **3. Independent Security and Architecture Assessment** | Independent assessment of security and architecture | **Before the Production Readiness Gate** (production support or v1.0), on that candidate; earlier when customer data or a production pilot needs it | Yes, for production readiness (TD-07, with owner approval) |
 
 Tier 1 consists of:
-- exact-head CI, both hosted AMD64 and local ARM64 evidence;
+- exact-head CI, both hosted AMD64 and local ARM64 evidence (what counts as exact-head evidence: `alpha-release-gates.md`, Exact-head evidence);
 - a code review on the exact head (for example Codex Code Review; no specific product is required);
 - automated scans;
 - fresh-context agent reviews.
