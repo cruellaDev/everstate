@@ -27,9 +27,9 @@ Installed agents and software registrations remain representative initial use ca
 
 ## Current implementation and limits
 
-This migration branch uses supported Spring Boot4.2.0/Framework7.1.0 with Jackson3, Java21 and PostgreSQL17; the independent JVM SDK does not require Spring. See the [migration evidence and limits](docs/reviews/2026-12-07-spring-boot-migration.md). A successful migration test is not release approval.
+The current development line uses supported Spring Boot4.2.0/Framework7.1.0 with Jackson3, Java21 and PostgreSQL17; the independent JVM SDK does not require Spring. See the [migration evidence and limits](docs/reviews/2026-12-07-spring-boot-migration.md). A successful migration test is not release approval.
 
-The unreleased, self-hosted Alpha implementation exists on stacked development branches; it is not a shipped release or a claim that main is integrated. It includes a project-scoped journal/API-key boundary, versioned idempotent appends, history, digest-chain integrity checks, per-resource checkpoint export/comparison, reconciliation/review reports, dashboard, Java/Kotlin SDK, local recovery examples and bounded health checks.
+The unreleased, self-hosted Alpha implementation is developed on `integration/core-alpha`. `main` is the canonical public development source; integrating into it is not a release. It includes a project-scoped journal/API-key boundary, versioned idempotent appends, history, digest-chain integrity checks, per-resource checkpoint export/comparison, reconciliation/review reports, dashboard, Java/Kotlin SDK, local recovery examples and bounded health checks.
 
 An independent journal can preserve submitted registration, change and revocation events, support routine integrity checks and compare observed state on demand. Production failure/restore independence requires an appropriate deployment; a local Compose demo does not establish it. Delivery gaps and snapshot completeness remain caller responsibilities. Hash-chain verification does not establish agent identity, state authority, every missing event, or external-action success. Reports support review, not automatic repair or external side-effect replay.
 
@@ -37,7 +37,14 @@ Trusted registrants, enforced authority/transition policies, agent public-key/ce
 
 ## Availability and production readiness
 
-The repository is currently **private**. The agreed direction is to publish the core engine as open source, without artificially restricting core safety features to paid tiers; any commercialisation would centre on operational convenience and professional support. License, editions, publication timing and business model are **undecided**, and owner approval for publication is pending; it is not an already-public open-source product. Supply-chain findings and incomplete independent security review keep Alpha release/production gates blocked. Main integration, public release and production exposure require the existing approvals; functional CI does not replace them.
+**Status: development-stage v0.1 Core Alpha. Not production ready.**
+
+- No official release and no published binaries or container images.
+- Security-focused Review (Tier 2): **not performed**. Independent Security and Architecture Assessment (Tier 3): **not performed**.
+- Supply Chain gate: **BLOCKED**. 109 unwaived HIGH/CRITICAL occurrences / 45 IDs on `8888576` (hosted CI, 2026-12-12), all in third-party images and tools; see [release gates](docs/architecture/alpha-release-gates.md).
+- Known limits: [core-alpha-feature-freeze.md](docs/architecture/core-alpha-feature-freeze.md) §5–§6. Report vulnerabilities as described in [SECURITY.md](SECURITY.md).
+
+Publishing the source needs owner approval under the Publication Gate. The direction is an open-source core engine, without artificially restricting core safety features to paid tiers; possible commercialisation would centre on a managed cloud service, operational convenience and professional support. Editions, publication timing and business model are **undecided**. Main integration, an Alpha release and production use each have their own conditions; functional CI does not replace them.
 
 ## Start here
 
@@ -46,3 +53,7 @@ The repository is currently **private**. The agreed direction is to publish the 
 - [Dual Write, Outbox, CDC and receipt boundaries](docs/architecture/integration-patterns.md)
 - [Baseline liveness/readiness](docs/architecture/health.md)
 - [Roadmap](ROADMAP.md), [current status](PROJECT_STATUS.md), [release gates](docs/architecture/alpha-release-gates.md)
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE). `server/gradle/wrapper/gradle-wrapper.jar` and the `gradlew` scripts are part of Gradle and carry their own Apache-2.0 licence. Third-party notices for binaries and container images will accompany those artifacts when they are released (Alpha Release Gate).

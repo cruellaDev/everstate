@@ -3,8 +3,10 @@
 Writes sanitized copies of the XML (test stdout/stderr removed, so application logs never leave the runner; failure
 messages and stack traces are kept) plus summary.json to <output-dir>, and appends a Markdown table to
 $GITHUB_STEP_SUMMARY when set. Evidence only: it never decides pass/fail, the Gradle test step remains the gate.
+"commit" is the checkout that was actually tested (git, after checkout; a synthetic merge on pull_request runs);
+"artifactLabel" is the HEAD_SHA used in artifact names (the PR head, or the pushed commit); it is not the tested commit. The full source record is source.json (ci-source-evidence.py).
 """
-import glob, json, os, pathlib, sys
+import glob, json, os, pathlib, subprocess, sys
 import xml.etree.ElementTree as ET
 
 label, results, output = sys.argv[1], pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[3])
@@ -28,7 +30,9 @@ for path in files:
 
 summary = {
     "label": label,
-    "commit": os.environ.get("HEAD_SHA") or os.environ.get("GITHUB_SHA"),
+    "commit": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
+    "tree": subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"], text=True).strip(),
+    "artifactLabel": os.environ.get("HEAD_SHA"),
     "workflowSha": os.environ.get("GITHUB_SHA"),
     "runner": f"{os.environ.get('RUNNER_OS', 'local')}/{os.environ.get('RUNNER_ARCH', 'unknown')}",
     "resultFiles": len(files),
@@ -38,7 +42,7 @@ summary = {
 }
 (output / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
 lines = [f"### {label} test results",
-         f"Commit `{summary['commit']}` (workflow ref `{summary['workflowSha']}`), runner {summary['runner']}",
+         f"Tested checkout `{summary['commit']}` (tree `{summary['tree']}`, artifact label `{summary['artifactLabel']}`), runner {summary['runner']}",
          "", "| result files | tests | passed | failures | errors | skipped |", "|---|---|---|---|---|---|",
          f"| {len(files)} | {totals['tests']} | {summary['passed']} | {totals['failures']} | {totals['errors']} | {totals['skipped']} |"]
 if not files:

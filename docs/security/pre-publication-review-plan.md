@@ -1,8 +1,8 @@
 # Pre-publication review plan (private → public)
 
-**Status: APPROVED as a read-only review plan (owner, 2026-12-11; drafted 2026-12-10 in #96). The review itself has not been performed.** Nothing was published, deleted, rewritten or sent anywhere.
-- Publication needs owner approval, a licence decision (open), the Security-focused Review (TD-10) and the Independent Assessment (TD-07); see `security-review-policy-proposal.md`.
-- This plan lists what must be reviewed and how. **The publication method is decided only after the review (§3)**; preserving the full development history is evaluated first. Neither the method nor a licence is decided here.
+**Status: APPROVED as a read-only review plan (owner, 2026-12-11; drafted 2026-12-10 in #96). Automated scans and an agent review were performed 2026-12-11/12, with evidence kept outside the repository. The owner's risk-based review (§5) is pending.** Nothing was published, deleted, rewritten or sent anywhere.
+- Publication follows the Publication Gate (`docs/architecture/alpha-release-gates.md`, 2026-12-12): owner approval, B1–B4 resolved (B1 employer-IP attestation, B2 copyright attribution, B3 legal sufficiency of the licence and obligation readings, B4 the publication decision for unresolved security material), the Apache-2.0 licence (owner decision 2026-12-11) applied with third-party notices, `SECURITY.md`, Tier 1 on the published SHA, and clear statements that the project is not production ready and that no Tier 2/Tier 3 review has been performed. Tier 2 and Tier 3 are no longer publication requirements; that is less independent assurance, not a completed review.
+- This plan lists what must be reviewed and how. **The publication method is decided only after the review (§3)**; preserving the full development history is evaluated first. The method is not decided here; the licence is Apache-2.0 (applied 2026-12-12).
 - Sensitive values found during the review must not be copied into reports. Record the location, type and a disposition only.
 
 ## 1. Scope snapshot (counts only, collected 2026-12-10)
@@ -47,6 +47,25 @@ The method is **not decided** by this plan.
 ## 4. Order of execution (each step needs owner approval when it is due)
 1. Install and pin a secret scanner (read-only use). Scan the tree and the full history, and review metadata, PRs, comments, CI logs, artifacts, test data, employer information and third-party licences (§2). Record findings without copying sensitive values. Report any credential that needs rotation.
 2. Owner reviews the findings and chooses the publication method (§3), evaluating A first.
-3. Licence decision (open), then LICENSE, NOTICE, SECURITY.md and CONTRIBUTING. Licence files are **not** added now.
-4. Security-focused Review and Independent Assessment closure (TD-10, TD-07). Decide which security documents to publish.
-5. Final owner sign-off, then change visibility. This plan does not perform that step.
+3. Apache-2.0 (decided 2026-12-11): LICENSE, NOTICE, SECURITY.md and CONTRIBUTING.md added 2026-12-12 (source tree only; not publication). Private Vulnerability Reporting is not enabled yet. GitHub offers it only on public repositories: enable and verify it immediately after the visibility change (step 6), before publication is reported complete.
+4. Decide which security documents to publish, and state in the README the actual status of Tier 2 and Tier 3, each separately (today: neither performed). (Tier 2/3 closure moved to the Alpha Release and Production Readiness Gates, 2026-12-12.)
+5. Publication Gate check on the final SHA after the last edit: Tier 1 from a run that checked out that SHA itself (the `main` push run), plus a delta review of everything added since step 1 (secrets, employer material, personal data, security material), covering everything the chosen visibility change exposes.
+6. Final owner sign-off, then change visibility, then immediately enable and verify Private Vulnerability Reporting. This plan does not perform that step.
+
+## 5. Status of B1–B4 and the owner review (2026-12-12)
+Owner decisions. They are not legal review, not an employer's confirmation, and not a security assessment.
+
+| Blocker | Owner decision | Not performed |
+|---|---|---|
+| B1 Employer IP | Owner attestation of independent development (OWNER-ATTESTED) | Legal review, employer confirmation |
+| B2 Copyright attribution | `Copyright 2026 Jiwon Lee`, accepted on the self due diligence | Legal review of third-party and AI-generated-content rights |
+| B3 Legal sufficiency | The self licence due diligence is the basis for the publication decision | Independent legal review |
+| B4 Unresolved security material | SEC-002 reproduction and PR #66 may be published together with the existing history; SEC-003..008 and the pgjdbc advisory material may be published (2026-12-12) | Fix of the SEC-002 residual (TD-21 stays Partial). This is not an Alpha Release Gate pass |
+
+**Owner review.** The full human read is replaced by a risk-based owner review:
+- High-risk material is read in the original: the licence and publication files, the README, the product origin, the SEC-002 material, and the guarantees and limits.
+- Medium- and low-risk material is classified, with prior scan and agent-review evidence and a reproducible sample. Sampling applies only to material whose prior coverage (automated scans **and** a recorded semantic review) is documented. Material the chosen publication method exposes without that coverage gets a full review before publication (Publication Gate item 5).
+
+Owner policy agreement (2026-12-12): the owner agreed to the policy content of all eight high-risk items (licence and copyright notice, SECURITY.md, DCO and AI-assisted contributions, README scope, product vision, SEC-002 and PR #66/#69, feature freeze with guarantees and limits, SEC-003..008 and pgjdbc). This is a policy decision, not a record that the originals were read in full. Approving publication of security material does not resolve it.
+
+Material the owner has not read is never recorded as owner-reviewed. The residual risk of classification and sampling is recorded with the review evidence.

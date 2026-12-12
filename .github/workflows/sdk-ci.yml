@@ -16,6 +16,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Record verified source
+        run: python3 scripts/ci-source-evidence.py sdk --summary --out build/test-evidence/sdk/source.json
       - run: bash scripts/verify-wrapper.sh
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
@@ -39,12 +41,21 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: python3 scripts/junit-summary.py "SDK" sdk/build/test-results/test build/test-evidence/sdk
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        id: evidence
         if: always()
         with:
           name: test-results-sdk-${{ github.event.pull_request.head.sha || github.sha }}
           path: build/test-evidence/sdk
           if-no-files-found: warn
           retention-days: 30
+      - name: Record evidence artifact digest
+        if: always() && steps.evidence.outcome == 'success'
+        env:
+          ARTIFACT_ID: ${{ steps.evidence.outputs.artifact-id }}
+          ARTIFACT_DIGEST: ${{ steps.evidence.outputs.artifact-digest }}
+        run: |
+          test -n "$ARTIFACT_DIGEST" || { echo 'Evidence artifact digest missing' >&2; exit 1; }
+          echo "Evidence artifact $ARTIFACT_ID (test-results-sdk): sha256 $ARTIFACT_DIGEST" >> "$GITHUB_STEP_SUMMARY"
       - run: bash scripts/test-sdk-dependency-controls.sh
       - run: bash scripts/test-sdk-integration.sh
       - run: bash scripts/test-sdk-independent.sh
