@@ -18,6 +18,24 @@ def check(reports, exceptions_path):
     errors = []
     if manifest.get('schemaVersion') != 2:
         errors.append('Unsupported evidence manifest')
+    source = manifest.get('source') or {}
+    if (not re.fullmatch(r'[a-f0-9]{40}', str(source.get('checkout'))) or not re.fullmatch(r'[a-f0-9]{40}', str(source.get('tree')))
+            or source.get('checkout') != manifest.get('sourceHead') or not source.get('event')):
+        errors.append('Missing or inconsistent verified source identity')
+    elif source['event'] != 'local':
+        if source.get('eventSha') != source['checkout']:
+            errors.append('Hosted source checkout does not match the event commit')
+        # Hosted evidence must name its run, and on a pull request the PR head and base it was merged from.
+        required = ['repository', 'runId', 'runAttempt'] + (['prHead', 'prBase'] if source['event'] == 'pull_request' else [])
+        if (any(not isinstance(source.get(field), str) or not source[field] for field in required)
+                or any(not re.fullmatch(r'[a-f0-9]{40}', source[field]) for field in ('prHead', 'prBase') if field in required)):
+            errors.append('Hosted source record lacks run or pull-request identity')
+        # The payload base can lag the merge's first parent when the base branch moves, so only the head is bound.
+        elif source['event'] == 'pull_request' and not (
+                isinstance(source.get('parents'), list) and len(source['parents']) == 2
+                and all(re.fullmatch(r'[a-f0-9]{40}', str(parent)) for parent in source['parents'])
+                and source['parents'][1] == source['prHead']):
+            errors.append('Pull-request head is not a parent of the verified merge')
     artifact_hash = manifest.get('artifactSha256', '')
     if not re.fullmatch(r'[a-f0-9]{64}', artifact_hash):
         errors.append('Missing exact artifact SHA-256 subject')

@@ -54,6 +54,8 @@ class SupplyChainPolicyTest(unittest.TestCase):
         self.manifest = {
             'schemaVersion': 2,
             'platform': 'linux/amd64',
+            'sourceHead': 'c' * 40,
+            'source': {'event': 'local', 'checkout': 'c' * 40, 'tree': 'd' * 40},
             'artifactSha256': 'b' * 64,
             'artifactLibraries': [package['Name'].split(':')[-1] + '-' + package['Version'] + '.jar' for package in self.packages],
             'scans': [
@@ -202,6 +204,46 @@ class SupplyChainPolicyTest(unittest.TestCase):
         exception['status'] = 'mitigated'
         self.write_evidence()
         self.assert_rejected('Exception must document notAffected')
+
+    def test_missing_or_inconsistent_source_identity_fails(self):
+        for change in (lambda m: m.pop('source'), lambda m: m['source'].pop('tree'), lambda m: m['source'].pop('event'),
+                       lambda m: m.update(sourceHead='e' * 40)):
+            with self.subTest(change=change):
+                self.setUp()
+                change(self.manifest)
+                self.write_evidence()
+                self.assert_rejected('Missing or inconsistent verified source identity')
+
+    def test_hosted_source_record_needs_run_and_pull_request_identity(self):
+        hosted = {'event': 'pull_request', 'eventSha': 'c' * 40, 'repository': 'o/r', 'runId': '1', 'runAttempt': '1', 'prHead': 'e' * 40, 'prBase': 'f' * 40,
+                  'parents': ['f' * 40, 'e' * 40]}
+        for missing in ('runId', 'runAttempt', 'repository', 'prHead', 'prBase'):
+            with self.subTest(missing=missing):
+                self.setUp()
+                self.manifest['source'].update({key: value for key, value in hosted.items() if key != missing})
+                self.write_evidence()
+                self.assert_rejected('Hosted source record lacks run or pull-request identity')
+        self.setUp()
+        self.manifest['source'].update(hosted, prBase='unknown')
+        self.write_evidence()
+        self.assert_rejected('Hosted source record lacks run or pull-request identity')
+        self.setUp()
+        self.manifest['source'].update(hosted, eventSha='a' * 40)
+        self.write_evidence()
+        self.assert_rejected('Hosted source checkout does not match the event commit')
+        for parents in (['f' * 40, '9' * 40], ['e' * 40], ['bad', 'e' * 40]):
+            self.setUp()
+            self.manifest['source'].update(hosted, parents=parents)
+            self.write_evidence()
+            self.assert_rejected('Pull-request head is not a parent of the verified merge')
+        self.setUp()
+        self.manifest['source'].update(hosted)
+        self.write_evidence()
+        self.assertEqual(self.run_gate().returncode, 0)
+        self.setUp()
+        self.manifest['source'].update({key: value for key, value in hosted.items() if not key.startswith('pr')}, event='push')
+        self.write_evidence()
+        self.assertEqual(self.run_gate().returncode, 0)
 
     def test_complete_clean_evidence_passes(self):
         self.write_evidence()
