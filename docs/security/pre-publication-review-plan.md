@@ -1,7 +1,7 @@
 # Pre-publication review plan (private → public)
 
 **Status: APPROVED as a read-only review plan (owner, 2026-12-11; drafted 2026-12-10 in #96). The review itself has not been performed.** Nothing was published, deleted, rewritten or sent anywhere.
-- Publication needs owner approval, a licence decision (open), the Security-focused Review (TD-10) and the Independent Assessment (TD-07); see `security-review-policy-proposal.md`.
+- Publication follows the Publication Gate (`docs/architecture/alpha-release-gates.md`, 2026-12-12): owner approval, B1–B4 resolved (B1 employer-IP attestation, B2 copyright attribution, B3 legal sufficiency of the licence and obligation readings, B4 the publication decision for unresolved security material), the Apache-2.0 licence (owner decision 2026-12-11) applied with third-party notices, `SECURITY.md`, Tier 1 on the published SHA, and clear statements that the project is not production ready and that no Tier 2/Tier 3 review has been performed. Tier 2 and Tier 3 are no longer publication requirements; that is less independent assurance, not a completed review.
 - This plan lists what must be reviewed and how. **The publication method is decided only after the review (§3)**; preserving the full development history is evaluated first. Neither the method nor a licence is decided here.
 - Sensitive values found during the review must not be copied into reports. Record the location, type and a disposition only.
 
@@ -47,6 +47,6 @@ The method is **not decided** by this plan.
 ## 4. Order of execution (each step needs owner approval when it is due)
 1. Install and pin a secret scanner (read-only use). Scan the tree and the full history, and review metadata, PRs, comments, CI logs, artifacts, test data, employer information and third-party licences (§2). Record findings without copying sensitive values. Report any credential that needs rotation.
 2. Owner reviews the findings and chooses the publication method (§3), evaluating A first.
-3. Licence decision (open), then LICENSE, NOTICE, SECURITY.md and CONTRIBUTING. Licence files are **not** added now.
-4. Security-focused Review and Independent Assessment closure (TD-10, TD-07). Decide which security documents to publish.
+3. Apache-2.0 (decided 2026-12-11), then LICENSE, NOTICE, SECURITY.md and CONTRIBUTING. Licence files are **not** added now.
+4. Decide which security documents to publish, and state in the README that Tier 2/Tier 3 have not been performed. (Tier 2/3 closure moved to the Alpha Release and Production Readiness Gates, 2026-12-12.)
 5. Final owner sign-off, then change visibility. This plan does not perform that step.

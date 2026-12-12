@@ -1,6 +1,57 @@
 # Alpha release gates
 
-Before public release, review the cumulative branch rather than treating stacked PRs as independent deployments. Require server, quickstart and browser CI on the same candidate commit. Verify restricted database credentials in the packaged environment, tenant isolation, actual restore behavior, integrity verification, and concurrent appends. Document limitations and supported database versions. No public deployment or merge without owner approval.
+## Stage gates (owner-approved 2026-12-12)
+
+Three gates replace the single release gate. Each gate grants only what it names. **Moving a verification to a later gate changes when it is required. It does not complete that verification, and it does not give the same assurance.** Every rule not listed here is unchanged: feature freeze, exact-head verification, the fail-closed supply-chain gate and its ADR 0002 scope, the Critical/High rule, severity classification, and reviewer qualification and independence.
+
+### Publication Gate: source visibility only
+Grants: making the source repository public. It does **not** grant a release, a version tag, binaries or container images, or support for production use.
+
+Requires:
+1. Owner approval of publication.
+2. The pre-publication blockers B1–B4 from the 2026-12-11 review resolved (B1 employer-IP attestation, B2 copyright attribution, B3 legal sufficiency of the licence and obligation readings, B4 the publication decision for unresolved security material; `docs/security/pre-publication-review-plan.md`), including the review of IP, personal data, confidential information and the publication suitability of security material.
+3. The Apache-2.0 licence (owner decision 2026-12-11) applied, with the required third-party notices. Not applied yet.
+4. A vulnerability-reporting policy (`SECURITY.md`).
+5. Reuse of the existing pre-publication evidence, plus a review of everything that changed in the published content since that evidence.
+6. Tier 1 verification on the published SHA (exact-head CI and a code review). The Supply Chain result is recorded and disclosed. Publication distributes no artifact, so a red result does not block publication, but it is never described as passing.
+7. A clear statement that Everstate is in development and **not production ready**.
+8. A clear statement that **no Security-focused Review (Tier 2) and no Independent Assessment (Tier 3) has been performed**, for as long as that is true.
+
+Tier 2 and Tier 3 are not publication requirements.
+
+### Alpha Release Gate: evaluation release
+Grants: a version tag and the binaries and container images approved for that version, for evaluation. It does not approve a new distribution channel or the implementation of a feature.
+
+Requires:
+1. Tier 1 on the exact candidate SHA: every CI lane green, **including Supply Chain at its full ADR 0002 scope, fail-closed**; same-SHA local ARM64 evidence; a code review.
+2. RC selection under `core-alpha-feature-freeze.md` §8.
+3. A Tier 2 Security-focused Review of that SHA and its artifacts (`docs/security/security-review-policy-proposal.md`), with the reviewer qualification and independence rules unchanged.
+4. Critical/High findings FIXED or evidenced NOT_AFFECTED only. Medium findings follow the existing policy.
+5. Release notes stating the verified scope and its limits, including that no Tier 3 Independent Assessment has been performed.
+6. Owner release approval.
+
+Tier 3 is not an Alpha release requirement.
+
+### Production Readiness Gate
+Required before Everstate officially supports production use or declares v1.0 stability. It may be brought forward when real customer data or a supported production pilot needs it.
+
+Requires:
+1. The Tier 3 Independent Security and Architecture Assessment (`docs/security/independent-audit-plan.md`).
+2. TD-07's exit condition.
+3. Production operational and security controls (the production part of TD-10).
+4. Verification of real outage and recovery behaviour.
+5. A defined assurance scope and supported production environments.
+6. The exit conditions of the related technical-debt items.
+7. Owner approval.
+
+### Assurance difference (stated, not hidden)
+- Publication carries less independent assurance than the former single gate: public source has had no Tier 2 or Tier 3 review.
+- An Alpha release carries less than before: no Tier 3 Independent Assessment.
+- Third-party use of public source cannot be fully controlled. Documentation must not imply production readiness before the Production Readiness Gate is met.
+
+## Alpha release evidence (earlier text, unchanged in substance)
+
+Before an Alpha release, review the cumulative branch rather than treating stacked PRs as independent deployments. Require server, quickstart and browser CI on the same candidate commit. Verify restricted database credentials in the packaged environment, tenant isolation, actual restore behavior, integrity verification, and concurrent appends. Document limitations and supported database versions. No public deployment or merge without owner approval.
 
 Integrity format must be frozen only after deterministic cross-language vectors, explicit timestamp semantics and stable payload encoding. Existing history backfill is not contemporaneous evidence. Prefer deferring a feature to shipping an unverifiable security claim.
 

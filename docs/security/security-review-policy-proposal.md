@@ -6,7 +6,7 @@ This document defines what counts as review evidence. **It does not perform any 
 
 What it leaves unchanged:
 - **Technical debt.** TD-07, TD-09, TD-10 and every other item keep their status.
-- **Release Gate and supply-chain policy.** The Release Gate and the Hybrid supply-chain policy (ADR 0002) are unchanged.
+- **Release Gate and supply-chain policy.** The Hybrid supply-chain policy (ADR 0002) is unchanged. Since 2026-12-12 the single release gate is split into the Publication, Alpha Release and Production Readiness Gates (`docs/architecture/alpha-release-gates.md`). That changes when Tier 2 and Tier 3 are required (§2), not what they require.
 - **Approvals.** It accepts no risk and approves no RC, main merge or release.
 
 ## 1. Why tool-neutral
@@ -19,13 +19,15 @@ The RC criterion previously named one commercial product ("an executed Codex Sec
 |---|---|---|---|
 | **1. Development Verification** | Correctness and regression evidence for each change | Every exact head | **No** |
 | **2. Security-focused Review** | Security review of the RC candidate and its artifacts | **Before RC selection**, on the candidate SHA | Yes, for RC (TD-10) |
-| **3. Independent Security and Architecture Assessment** | Independent assessment of security and architecture | **Before final release**, on the RC | Yes, for release (TD-07, with owner approval) |
+| **3. Independent Security and Architecture Assessment** | Independent assessment of security and architecture | **Before the Production Readiness Gate** (production support or v1.0), on that candidate; earlier when customer data or a production pilot needs it | Yes, for production readiness (TD-07, with owner approval) |
 
 Tier 1 consists of:
 - exact-head CI, both hosted AMD64 and local ARM64 evidence;
 - a code review on the exact head (for example Codex Code Review; no specific product is required);
 - automated scans;
 - fresh-context agent reviews.
+
+Gate mapping since 2026-12-12 (`docs/architecture/alpha-release-gates.md`): Publication needs Tier 1 on the published SHA only; an Alpha release needs Tier 1 and Tier 2; production readiness needs Tier 3 as well. A tier not yet required is still **not performed**, and it is never reported as done.
 
 Tier 1 is necessary at every stage but **never** satisfies Tier 2 or Tier 3. In particular, these do not count as an independent security review:
 - **agent reviews in the same authoring session**;
@@ -105,9 +107,10 @@ Using a risk acceptance for any gate would require a separate, owner-approved, r
 3. **Tier 2 Security-focused Review** on the candidate SHA and its artifacts.
 4. **Fix and re-verify** (§4.7). A new SHA repeats Tier 1 and receives a delta review.
 5. **RC selection** under `core-alpha-feature-freeze.md` §8.
-6. **Tier 3 Independent Assessment** on the RC.
-7. **Fix and re-verify** again.
-8. **Owner final approval (TD-07).** A main merge and a release remain separate owner decisions.
+6. **Alpha release** only with owner release approval (Alpha Release Gate). A main merge and a release remain separate owner decisions.
+7. **Tier 3 Independent Assessment** on the production-readiness candidate, before the Production Readiness Gate.
+8. **Fix and re-verify** again.
+9. **Owner approval (TD-07)** for production readiness.
 
 ## 7. Supply chain
 
@@ -124,5 +127,6 @@ The Hybrid supply-chain policy (ADR 0002, accepted 2026-12-08) is unchanged:
 | Target | "latest HEAD" / RC | Exact SHA plus artifact digests, with a delta review for later commits | No |
 | Critical/High | "fixed or dispositioned with evidence" | FIXED or evidenced NOT_AFFECTED only. Risk acceptance and DEFERRED are excluded | No (stricter) |
 | Release audit (TD-07) | Human or third-party review and owner approval | Tier 3 routes (a)/(b) and owner approval | No |
+| Timing of Tier 3 (2026-12-12) | Before release, including the Alpha release | Before the Production Readiness Gate | **Yes, for the Alpha release:** it ships without an independent assessment. Stated in the release notes; requirements of Tier 3 itself unchanged |
 
-No conflict was found that would require relaxing an existing requirement. If one appears later, it is reported to the owner and not resolved by relaxing.
+Apart from the owner-approved Tier 3 timing change above, no conflict was found that would require relaxing an existing requirement. If one appears later, it is reported to the owner and not resolved by relaxing.

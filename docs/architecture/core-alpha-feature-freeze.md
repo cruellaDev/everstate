@@ -36,6 +36,8 @@ The freeze can be declared when all of the following hold.
 
 ## 2. Release-required versus deferred debt
 
+*Since 2026-12-12 "release" in this section means the Alpha Release Gate of `alpha-release-gates.md`; items marked Production are required by the Production Readiness Gate instead.*
+
 These classifications use only evidence already recorded in `TECHNICAL_DEBT.md`. Nothing here closes an item.
 
 **Required before RC selection or release.**
@@ -43,8 +45,8 @@ These classifications use only evidence already recorded in `TECHNICAL_DEBT.md`.
 | Item | Why it cannot be deferred | Exit |
 |---|---|---|
 | TD-09 supply-chain gate | Inherited external-image findings keep Supply Chain CI red: 121 occurrences / 51 IDs at `1ea6272` (when this section was written), 107 / 50 at `8fac17e`, 119 / 51 at `8a04c85` (2026-12-11). No risk acceptance is approved | Gate green from upstream fixes, or evidence-based NOT_AFFECTED exceptions under ADR 0002 (accepted 2026-12-08). A risk-acceptance record does not make the gate green |
-| TD-10 security boundary | P0. No human or third-party security audit, and no Security-focused Review has been executed (Codex Security Review is unavailable on the current plan; the policy is tool-neutral since 2026-12-11) | Tier 2 Security-focused Review on the RC candidate and the Tier 3 Independent Assessment (section 7) before release, per `docs/security/security-review-policy-proposal.md` |
-| TD-07 independent review and owner approval | Agent reviews are not independent review | Human or third-party review and owner approval |
+| TD-10 security boundary | P0. No human or third-party security audit, and no Security-focused Review has been executed (Codex Security Review is unavailable on the current plan; the policy is tool-neutral since 2026-12-11) | Alpha part: Tier 2 Security-focused Review on the RC candidate, per `docs/security/security-review-policy-proposal.md`. Production part (operational controls) is required by the Production Readiness Gate |
+| TD-07 independent review and owner approval (**Production**) | Agent reviews are not independent review | Tier 3 human or third-party review and owner approval, before the Production Readiness Gate (moved from release, 2026-12-12; not completed) |
 | Newer upstream security releases (runtime-support.md) | Tomcat 11.0.29 fixes 10 CVEs listed as affecting our 11.0.27 (4 Important). pgjdbc 42.7.15 is a security release | Adopt through the supply-chain process, or an evidenced per-CVE applicability analysis. Owner decision |
 | Same-HEAD platform evidence | Hosted AMD64 and local ARM64 must name the same commit | Recorded per section 1 |
 
@@ -104,7 +106,7 @@ Supported versions follow `runtime-support.md`: Java 21, PostgreSQL 17, Spring B
   - a human or third-party security audit
 - No result is presented as a security certification.
 
-## 7. Independent audit scope (release blocker; contract and access not approved)
+## 7. Independent audit scope (Production Readiness blocker; contract and access not approved)
 
 An auditor engagement and repository access are not approved. The proposed scope below is for the owner to decide.
 
@@ -141,7 +143,7 @@ A commit on `integration/core-alpha` may be named RC only when all of the follow
 5. The owner has decided on the Tomcat 11.0.29 and pgjdbc 42.7.15 adoption. *(2026-12-08: both adopted in #80/#81 under the owner-approved hardening task.)*
 6. Release notes list the section 3, 5 and 6 limits.
 
-The independent audit (section 7; Tier 3 Independent Security and Architecture Assessment) runs on the RC. Release additionally requires that audit and owner approval (TD-07).
+An Alpha release additionally requires owner release approval (`alpha-release-gates.md`). The independent audit (section 7; Tier 3 Independent Security and Architecture Assessment) and TD-07 are required by the Production Readiness Gate, not by an Alpha release (changed 2026-12-12; this lowers the independent assurance of an Alpha release and is not a completed audit).
 
 **Current assessment (2026-12-08, after the hardening PRs #80–#86):** the freeze is declared (section 0). **RC selection is still not possible.**
 
@@ -149,7 +151,7 @@ The independent audit (section 7; Tier 3 Independent Security and Architecture A
 |---|---|---|
 | TD-09 supply chain | **Release-required, open** | The PostgreSQL refresh (#82) resolved 14 occurrences and introduced 0, leaving 107 unwaived occurrences / 50 IDs from external images at `8fac17e`. At `8a04c85` (2026-12-11, hosted) the count is 119 / 51: the 12 added occurrences are CVE-2026-136270 (glibc 2.43-2ubuntu2.7 in the Temurin base images, newly reported by the scanner database; the rebuilt official Temurin tags still ship 2.43-2ubuntu2.7). The gate is still red. Tomcat/pgjdbc CVEs are not detected by Trivy; they are tracked by the advisory procedure (#83). Gates are not relaxed and no exception is added |
 | TD-10 security boundary | **Release-required, open** | No Security Review has executed: Codex Security Review is unavailable on the current plan, and no new paid workspace is approved. The tool-neutral policy was approved 2026-12-11 (`docs/security/security-review-policy-proposal.md`); no Security-focused Review has been executed |
-| TD-07 independent review and owner approval | **Release-required, open** | Only agent reviews exist. The audit plan (#85) defines the scope; no contract or access is granted |
+| TD-07 independent review and owner approval | **Production-required, open** (Alpha-required until 2026-12-12) | Only agent reviews exist. The audit plan (#85) defines the scope; no contract or access is granted |
 | TD-21 admission/ingress | **Documented limit** | Per-project share, body-receipt deadline and timeouts are fixed. Several projects together can still fill one instance's global permits |
 | TD-24 initial checkpoint | **Deferrable, documented limit** (#84) | The existing API cannot produce a trusted first checkpoint past 10,000 versions. Rule: export a checkpoint before 10,000 versions. Becomes release-required only if the owner expects importing longer histories |
 | TD-25 runtime/security releases | **Resolved for pgjdbc/SDK Jackson/Tomcat 11.0.30; residual open** | 2026-12-10: SDK Jackson 2.21.9 (#88), pgjdbc 42.7.15. Tomcat 11.0.30 (#89, fixes CVE-2026-133325): held 2026-12-10 for the SBOM-coverage failure; the 2026-12-11 Trivy Java DB indexes the 11.0.30 JARs and coverage passes on 5a413b8 (hosted, 2026-12-12; the rebased head needs its own run). Still open with no upstream fix: Tomcat CVE-2026-95517 (code absent from the JAR), pgjdbc GHSA-hcjv-f5jh-r55v (Low), and Jackson items listed only for unreleased 2.21.10/3.1.10. Spring: 0 of 458 official advisories affect our versions (#91) |

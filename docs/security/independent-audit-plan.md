@@ -1,6 +1,6 @@
 # Independent security audit and architecture review plan
 
-Status: **plan only.** No audit has been performed, contracted or scheduled. No external party has repository access. Nothing here marks TD-07 or TD-10 complete.
+Status: **plan only.** No audit has been performed, contracted or scheduled. No external party has repository access. Nothing here marks TD-07 or TD-10 complete. Since 2026-12-12 this audit is required by the Production Readiness Gate, not by an Alpha release (`docs/architecture/alpha-release-gates.md`).
 
 ## 1. Security Review availability and policy position (recorded 2026-12-08)
 
@@ -11,11 +11,11 @@ Status: **plan only.** No audit has been performed, contracted or scheduled. No 
   - `alpha-release-gates.md`: "incomplete independent Security Review keep[s] TD-09/10 partial".
   - The RC criteria in `core-alpha-feature-freeze.md` (written 2026-12-08) name "an executed Codex Security Review" specifically.
   - **Discrepancy for the owner:** whether a separate security review by another qualified means (for example this audit) satisfies the RC criterion. The policy is not changed here.
-  - **Resolved 2026-12-11:** the owner approved the tool-neutral policy in `security-review-policy-proposal.md`. The RC needs a Tier 2 Security-focused Review; this audit is the Tier 3 Independent Security and Architecture Assessment before release. No review has been performed.
+  - **Resolved 2026-12-11:** the owner approved the tool-neutral policy in `security-review-policy-proposal.md`. The RC needs a Tier 2 Security-focused Review; this audit is the Tier 3 Independent Security and Architecture Assessment, required before the Production Readiness Gate since 2026-12-12 (before release until then). No review has been performed.
 
 ## 2. Audit target
 
-- **SHA:** the commit the owner names as RC. It is not selected yet.
+- **SHA:** the commit the owner names as the production-readiness candidate (earlier, the RC). It is not selected yet.
 - **Baseline for change scope:** feature-freeze SHA `c984fdd`, plus every later merge commit on `integration/core-alpha`. Today those are the release-hardening PRs: Tomcat 11.0.29, pgjdbc 42.7.15, the PostgreSQL image refresh, and docs/tests.
 - **Artifacts in scope:**
   - the server JAR and container image (Dockerfile, Temurin JRE base)
@@ -76,6 +76,8 @@ Known, accepted-by-design limits, which are not findings unless the implementati
 | Info | Observations and documentation clarity |
 
 ## 6. Release-blocking rule
+
+"Release" here means production readiness (2026-12-12). Alpha-release findings from the Tier 2 review follow the same severity rules.
 
 - **Critical or High:** blocks RC selection and release until fixed and re-verified, or shown NOT_AFFECTED with evidence about the shipped artifact and configuration. A risk-acceptance record is kept separately and does not satisfy this rule (`security-review-policy-proposal.md` §5).
 - **Medium:** blocks unless it is fixed or the owner records a decision with a compensating control.
