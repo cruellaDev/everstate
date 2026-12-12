@@ -10,10 +10,12 @@ Grants: making the source repository public. It does **not** grant a release, a 
 Requires:
 1. Owner approval of publication.
 2. The pre-publication blockers B1–B4 from the 2026-12-11 review resolved (B1 employer-IP attestation, B2 copyright attribution, B3 legal sufficiency of the licence and obligation readings, B4 the publication decision for unresolved security material; `docs/security/pre-publication-review-plan.md`), including the review of IP, personal data, confidential information and the publication suitability of security material.
-3. The Apache-2.0 licence (owner decision 2026-12-11) applied, with the required third-party notices. Not applied yet.
+3. The Apache-2.0 licence (owner decision 2026-12-11) applied, with the notices the published source requires. Applied in the source tree 2026-12-12 (`LICENSE`, `NOTICE`; the bundled Gradle wrapper keeps its own Apache-2.0 licence). Notices for binaries and images are an Alpha Release requirement.
 4. A vulnerability-reporting policy (`SECURITY.md`).
 5. Existing pre-publication evidence is reused only where it records what it covered (refs, history, PRs, comments, CI logs, artifacts). Everything the chosen publication method exposes that this evidence does not cover gets a full review, and later changes to the published content get a delta review. That evidence is not yet recorded in the repository.
-6. Tier 1 on the final published SHA, as defined in `security-review-policy-proposal.md` §2 (exact-head hosted CI, same-SHA local ARM64 evidence, a code review, automated scans), run after the last edit. The only difference from the Alpha gate: the Supply Chain result is recorded and disclosed, and because publication distributes no artifact a red result does not block publication. It is never described as passing.
+6. Tier 1 on the final published SHA, as defined in `security-review-policy-proposal.md` §2 (exact-head hosted CI, same-SHA local ARM64 evidence, a code review, automated scans), run after the last edit. Supply Chain at publication:
+   - **A scan that completed normally and reported vulnerabilities:** the result and the risk are recorded and disclosed. Because publication distributes no artifact, this does not block publication. It is never described as passing.
+   - **A scan failure, an SBOM-coverage error, missing or empty evidence, or a result that cannot be determined:** publication is blocked (fail-closed).
 7. A clear statement that Everstate is in development and **not production ready**.
 8. A statement of the actual status of the Security-focused Review (Tier 2) and the Independent Assessment (Tier 3), each separately, including whether it covers the published SHA. Today neither has been performed.
 
@@ -28,7 +30,8 @@ Requires:
 3. A Tier 2 Security-focused Review of that SHA and its artifacts (`docs/security/security-review-policy-proposal.md`), with the reviewer qualification and independence rules unchanged.
 4. Critical/High findings FIXED or evidenced NOT_AFFECTED only. Medium findings follow the existing policy.
 5. Release notes stating the verified scope and its limits, including whether a Tier 3 Independent Assessment covers that SHA and its artifacts (and which), or that none has been performed.
-6. Owner release approval.
+6. Licence obligations of each released artifact met and reviewed: for the server JAR, the third-party NOTICE files and licence texts of the bundled libraries and the EPL-2.0 source-availability terms; for container images, also the GPL/LGPL obligations of the OS packages; for the SDK, licence metadata in its POM. A source link alone is not assumed to satisfy GPL/LGPL/EPL obligations.
+7. Owner release approval.
 
 Tier 3 is not an Alpha release requirement.
 

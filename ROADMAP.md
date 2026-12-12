@@ -1,6 +1,6 @@
 # Everstate roadmap
 
-Self-hosted first; open-source release after a usable, reviewed alpha. The repository is private and license/publication approvals are pending. Milestones are quality gates, not dates.
+Self-hosted first; open-source release after a usable, reviewed alpha. The repository is private; it is licensed under Apache-2.0 (applied 2026-12-12) and publication approval is pending. Milestones are quality gates, not dates.
 
 | Version | Theme | Scope |
 | --- | --- | --- |
