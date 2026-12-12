@@ -48,5 +48,6 @@ The method is **not decided** by this plan.
 1. Install and pin a secret scanner (read-only use). Scan the tree and the full history, and review metadata, PRs, comments, CI logs, artifacts, test data, employer information and third-party licences (§2). Record findings without copying sensitive values. Report any credential that needs rotation.
 2. Owner reviews the findings and chooses the publication method (§3), evaluating A first.
 3. Apache-2.0 (decided 2026-12-11), then LICENSE, NOTICE, SECURITY.md and CONTRIBUTING. Licence files are **not** added now.
-4. Decide which security documents to publish, and state in the README that Tier 2/Tier 3 have not been performed. (Tier 2/3 closure moved to the Alpha Release and Production Readiness Gates, 2026-12-12.)
-5. Final owner sign-off, then change visibility. This plan does not perform that step.
+4. Decide which security documents to publish, and state in the README the actual status of Tier 2 and Tier 3, each separately (today: neither performed). (Tier 2/3 closure moved to the Alpha Release and Production Readiness Gates, 2026-12-12.)
+5. Publication Gate check on the final SHA after the last edit: Tier 1, plus a delta review of everything added since step 1 (secrets, employer material, personal data, security material), covering everything the chosen visibility change exposes.
+6. Final owner sign-off, then change visibility. This plan does not perform that step.

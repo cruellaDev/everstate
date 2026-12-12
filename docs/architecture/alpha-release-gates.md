@@ -13,9 +13,9 @@ Requires:
 3. The Apache-2.0 licence (owner decision 2026-12-11) applied, with the required third-party notices. Not applied yet.
 4. A vulnerability-reporting policy (`SECURITY.md`).
 5. Existing pre-publication evidence is reused only where it records what it covered (refs, history, PRs, comments, CI logs, artifacts). Everything the chosen publication method exposes that this evidence does not cover gets a full review, and later changes to the published content get a delta review. That evidence is not yet recorded in the repository.
-6. Tier 1 verification on the published SHA (exact-head CI and a code review). The Supply Chain result is recorded and disclosed. Publication distributes no artifact, so a red result does not block publication, but it is never described as passing.
+6. Tier 1 on the final published SHA, as defined in `security-review-policy-proposal.md` §2 (exact-head hosted CI, same-SHA local ARM64 evidence, a code review, automated scans), run after the last edit. The only difference from the Alpha gate: the Supply Chain result is recorded and disclosed, and because publication distributes no artifact a red result does not block publication. It is never described as passing.
 7. A clear statement that Everstate is in development and **not production ready**.
-8. A clear statement that **no Security-focused Review (Tier 2) and no Independent Assessment (Tier 3) has been performed**, for as long as that is true.
+8. A statement of the actual status of the Security-focused Review (Tier 2) and the Independent Assessment (Tier 3), each separately, including whether it covers the published SHA. Today neither has been performed.
 
 Tier 2 and Tier 3 are not publication requirements.
 

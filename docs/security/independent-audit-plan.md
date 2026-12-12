@@ -88,7 +88,7 @@ Known, accepted-by-design limits, which are not findings unless the implementati
 
 - Every fix is its own PR with a regression test that fails on the audited SHA, plus exact-head CI (functional and Supply Chain) and Code Review.
 - The auditor confirms each Critical, High or Medium fix on the new SHA.
-- If the fixes change the RC SHA, the audit report states the delta reviewed.
+- If the fixes change the candidate SHA (since 2026-12-12 the production-readiness candidate), the audit report states the delta reviewed up to the final candidate SHA and artifact digests.
 
 ## 8. Closure and owner approval
 

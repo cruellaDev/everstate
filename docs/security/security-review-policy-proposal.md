@@ -75,7 +75,7 @@ Tier 1 is necessary at every stage but **never** satisfies Tier 2 or Tier 3. In 
 6. **Disposition.** Exactly one per finding, as defined in §5.
 7. **Re-verification.**
    - Fixes are re-reviewed on the new exact SHA.
-   - Commits between the reviewed SHA and the RC need a delta review of the changed security-relevant files.
+   - Commits between the reviewed SHA and the final candidate SHA of the gate being assessed (the RC for an Alpha release, the production-readiness candidate for Production Readiness) need a delta review of the changed security-relevant files.
    - CI must be green on the final SHA, **including Supply Chain**.
 8. **Closure evidence**, kept in the repository:
    - the report and the reviewer's role;
