@@ -30,7 +30,7 @@ AI-assisted contributions are welcome. The person who submits and signs off is r
 ## Pull requests
 
 - Target `integration/core-alpha`. One change per pull request.
-- Each pull request is verified on its exact head: the CI lanes (Server, JVM SDK, Quickstart, Container and Browser, Health, Supply Chain) and a code review. A green functional suite never overrides a red Supply Chain gate.
+- Each pull request runs the CI lanes (Server, JVM SDK, Quickstart, Container and Browser, Health, Supply Chain) and gets a code review. Release evidence is tied to an exact commit; the maintainer records which commit each verification covers. A green functional suite never overrides a red Supply Chain gate.
 - Dependency changes go through the supply-chain process in [docs/architecture/supply-chain.md](docs/architecture/supply-chain.md) (lockfiles and verification metadata).
 - Do not weaken a gate, add a security exception or a risk acceptance in a contribution; those are owner decisions under the existing policies.
 - State what you verified and how. Do not claim results you did not run.

@@ -47,7 +47,7 @@ The method is **not decided** by this plan.
 ## 4. Order of execution (each step needs owner approval when it is due)
 1. Install and pin a secret scanner (read-only use). Scan the tree and the full history, and review metadata, PRs, comments, CI logs, artifacts, test data, employer information and third-party licences (§2). Record findings without copying sensitive values. Report any credential that needs rotation.
 2. Owner reviews the findings and chooses the publication method (§3), evaluating A first.
-3. Apache-2.0 (decided 2026-12-11): LICENSE, NOTICE, SECURITY.md and CONTRIBUTING.md added 2026-12-12 (source tree only; not publication). Private Vulnerability Reporting is not enabled yet. Enabling and verifying it on the repository actually being published is part of the Publication Gate check (step 5).
+3. Apache-2.0 (decided 2026-12-11): LICENSE, NOTICE, SECURITY.md and CONTRIBUTING.md added 2026-12-12 (source tree only; not publication). Private Vulnerability Reporting is not enabled yet. GitHub offers it only on public repositories: enable and verify it immediately after the visibility change (step 6), before publication is reported complete.
 4. Decide which security documents to publish, and state in the README the actual status of Tier 2 and Tier 3, each separately (today: neither performed). (Tier 2/3 closure moved to the Alpha Release and Production Readiness Gates, 2026-12-12.)
 5. Publication Gate check on the final SHA after the last edit: Tier 1, plus a delta review of everything added since step 1 (secrets, employer material, personal data, security material), covering everything the chosen visibility change exposes.
-6. Final owner sign-off, then change visibility. This plan does not perform that step.
+6. Final owner sign-off, then change visibility, then immediately enable and verify Private Vulnerability Reporting. This plan does not perform that step.
