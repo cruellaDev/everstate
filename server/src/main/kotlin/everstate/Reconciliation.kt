@@ -7,6 +7,8 @@ import tools.jackson.databind.DeserializationContext
 import tools.jackson.databind.annotation.JsonDeserialize
 import tools.jackson.databind.deser.std.StdScalarDeserializer
 import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.jdbc.core.PreparedStatementCreator
+import org.springframework.jdbc.core.RowCallbackHandler
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.transaction.annotation.Isolation
@@ -45,8 +47,6 @@ data class ReconciliationReport(val differences: List<Difference>, val compared:
         if (snapshotContext.supportsAbsence()) "Verify authoritative state before recovery."
         else "Snapshot absence is unconfirmed; even zero differences does not establish consistency."
 }
-private data class JournalState(val resourceId: String, val version: Long,
-                                val operation: String, val payload: JsonNode)
 
 @Service
 class Reconciliation(private val jdbc: JdbcTemplate, private val integrity: Integrity) {
@@ -80,34 +80,46 @@ class Reconciliation(private val jdbc: JdbcTemplate, private val integrity: Inte
             if (result.status != "VALID")
                 throw JournalConflict("Recovery blocked: journal integrity not verified")
         }
-        val states = jdbc.query("""SELECT e.resource_id, e.version, e.operation, e.payload::text
-            FROM resource_heads h JOIN journal_entries e
-            ON e.project_id = h.project_id AND e.resource_type = h.resource_type
-            AND e.resource_id = h.resource_id AND e.version = h.version
-            WHERE h.project_id = ? AND h.resource_type = ?
-            ORDER BY e.resource_id LIMIT 1001""",
-            { rs, _ -> JournalState(rs.getString("resource_id"), rs.getLong("version"),
-                rs.getString("operation"), StoredPayload.read(rs.getString("payload"))) }, project, type)
-        requireInput(states.size <= 1000) { "Journal exceeds prototype comparison limit" }
-        if (states.size != heads.size)
-            throw JournalConflict("Recovery blocked: missing journal evidence")
-        val recorded = states.associateBy { it.resourceId }
-        val ids = (observed.keys + recorded.keys).sorted()
-        val differences = ids.mapNotNull { id ->
+        // Stream head rows in the same snapshot: each payload is parsed only when the comparison needs it, and only the
+        // differences are kept, so heap use no longer grows with the sum of the head payloads (up to 1000 x 256 KiB).
+        val recordedIds = HashSet<String>()
+        val differences = ArrayList<Difference>()
+        var rows = 0
+        jdbc.query(PreparedStatementCreator { connection ->
+            connection.prepareStatement("""SELECT e.resource_id, e.version, e.operation, e.payload::text
+                FROM resource_heads h JOIN journal_entries e
+                ON e.project_id = h.project_id AND e.resource_type = h.resource_type
+                AND e.resource_id = h.resource_id AND e.version = h.version
+                WHERE h.project_id = ? AND h.resource_type = ?
+                ORDER BY e.resource_id LIMIT 1001""").apply {
+                fetchSize = Integrity.STREAM_FETCH_ROWS // PostgreSQL JDBC buffers the whole result set unless a fetch size is set
+                setObject(1, project)
+                setString(2, type)
+            }
+        }, RowCallbackHandler { rs ->
+            requireInput(++rows <= 1000) { "Journal exceeds prototype comparison limit" }
+            val id = rs.getString("resource_id")
+            val version = rs.getLong("version")
+            val operation = rs.getString("operation")
+            recordedIds += id
             val local = observed[id]
-            val remote = recorded[id]
             val kind = when {
-                remote == null -> "UNTRACKED"
-                remote.operation in setOf("REVOKED", "DELETED") ->
-                    if (local == null) null else "REVOKED_OR_DELETED_PRESENT"
+                operation in setOf("REVOKED", "DELETED") -> if (local == null) null else "REVOKED_OR_DELETED_PRESENT"
                 local == null -> if (context.supportsAbsence()) "MISSING_FROM_SNAPSHOT" else "SNAPSHOT_ABSENCE_UNCONFIRMED"
-                local.version < remote.version -> "STALE"
-                local.version > remote.version -> "AHEAD_OF_JOURNAL"
-                !CanonicalPayload.encode(local.payload).contentEquals(CanonicalPayload.encode(remote.payload)) -> "PAYLOAD_MISMATCH"
+                local.version < version -> "STALE"
+                local.version > version -> "AHEAD_OF_JOURNAL"
+                !CanonicalPayload.encode(local.payload).contentEquals(
+                    CanonicalPayload.encode(StoredPayload.read(rs.getString("payload")))) -> "PAYLOAD_MISMATCH"
                 else -> null
             }
-            kind?.let { Difference(id, it, local?.version, remote?.version, remote?.operation) }
-        }
-        return ReconciliationReport(differences, ids.size, context)
+            kind?.let { differences += Difference(id, it, local?.version, version, operation) }
+        })
+        if (rows != heads.size)
+            throw JournalConflict("Recovery blocked: missing journal evidence")
+        observed.values.filter { it.resourceId !in recordedIds }
+            .forEach { differences += Difference(it.resourceId, "UNTRACKED", it.version, null, null) }
+        differences.sortBy { it.resourceId }
+        val compared = observed.size + recordedIds.count { it !in observed }
+        return ReconciliationReport(differences, compared, context)
     }
 }
