@@ -30,6 +30,22 @@ class CanonicalDatabaseTest {
         }
     }
 
+    /** Golden number payload (TD-27): PostgreSQL's normalised jsonb text must encode to the frozen canonical bytes. */
+    @Test fun goldenNumbersSurviveJsonbRoundTrip() {
+        val input = CanonicalPayloadTest.goldenPayload()
+        DriverManager.getConnection(postgres.jdbcUrl, postgres.username, postgres.password).use { conn ->
+            conn.prepareStatement("SELECT CAST(CAST(? AS jsonb) AS text)").use { stmt ->
+                stmt.setString(1, input)
+                stmt.executeQuery().use { rs ->
+                    check(rs.next())
+                    val stored = CanonicalPayload.encode(StoredPayload.read(rs.getString(1)))
+                    org.junit.jupiter.api.Assertions.assertEquals("80d3987610696234c3dc95358418856122379fe2b9a95cde6223aa440c048b7a",
+                        java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(stored)))
+                }
+            }
+        }
+    }
+
     @Test fun normalizedSizeEstimateMatchesPostgresJsonbText() {
         val corpus = listOf(
             """{}""", """{"a":1}""", """{"a":[],"b":{},"c":[{}]}""", """{"a":[true,false,null,[[]]]}""",

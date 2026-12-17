@@ -3,6 +3,8 @@ package everstate
 import tools.jackson.databind.JsonNode
 import java.io.DataOutputStream
 import java.io.ByteArrayOutputStream
+import java.math.BigDecimal
+import java.math.BigInteger
 
 /** Binary JSON encoding independent of database text formatting. */
 object CanonicalPayload {
@@ -23,7 +25,7 @@ object CanonicalPayload {
                     n.isTextual -> { out.writeByte(3); string(n.textValue()) }
                     n.isNumber -> {
                         out.writeByte(4)
-                        val number = n.decimalValue().stripTrailingZeros()
+                        val number = stripTrailingZeros(n.decimalValue())
                         string(number.toString())
                     }
                     n.isArray -> {
@@ -42,5 +44,21 @@ object CanonicalPayload {
             write(node, 0)
         }
         return buffer.toByteArray()
+    }
+
+    /**
+     * Same unscaled value and scale as [BigDecimal.stripTrailingZeros], so the same text and canonical bytes.
+     * The JDK divides by ten once per trailing zero, quadratic for the 1000-digit numbers the journal accepts (TD-27);
+     * this scans the decimal digits once. Values that fit a long (and zero) keep the JDK's own fast long path.
+     * Scale underflow throws ArithmeticException, as the JDK does.
+     */
+    internal fun stripTrailingZeros(number: BigDecimal): BigDecimal {
+        val unscaled = number.unscaledValue()
+        if (unscaled.bitLength() < 64) return number.stripTrailingZeros()
+        if (unscaled.testBit(0)) return number
+        val digits = unscaled.toString()
+        val kept = digits.trimEnd('0')
+        val zeros = digits.length - kept.length
+        return if (zeros == 0) number else BigDecimal(BigInteger(kept), Math.subtractExact(number.scale(), zeros))
     }
 }
