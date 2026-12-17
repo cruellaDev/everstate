@@ -14,7 +14,9 @@ import java.time.temporal.ChronoUnit
 data class AppendRequest(val resourceType: String, val resourceId: String,
     val expectedVersion: Long, val idempotencyKey: String, val operation: String, val payload: JsonNode)
 data class Entry(val id: UUID, val version: Long)
-class JournalConflict(message: String, val code: ApiError = ApiError.JOURNAL_UNVERIFIED) : RuntimeException(message)
+/** [reason]: a fixed, server-defined detail (for example TIME_BUDGET or CHECKPOINT_MISMATCH), exposed as problem `reason`. */
+class JournalConflict(message: String, val code: ApiError = ApiError.JOURNAL_UNVERIFIED, val reason: String? = null) :
+    RuntimeException(message)
 class UnknownProject : RuntimeException("Unknown project")
 
 @Service

@@ -19,8 +19,37 @@ Only MATCH and MATCH_EXTENDED establish consistency with the supplied trusted ch
 
 - `VALID_SINCE_CHECKPOINT` is **not** `VALID`. It does not re-hash rows before the checkpoint version, so content edited there with its stored digests left intact is not detected. Full verification (`integrity`, compare, export) does detect that.
 - An `advance` candidate is trusted only after you store it outside the journal database and its backup/restore/administrator boundary.
-- Budget exhaustion is `LIMIT_EXCEEDED`.
+- Budget exhaustion is `LIMIT_EXCEEDED`. Row budget: no `reason`. Time budget: `reason: TIME_BUDGET`. Verification stops 5 s before the 30 s transaction timeout.
 - No automatic recovery follows from any of these results.
+
+## Segmented verification (TD-24, first checkpoint)
+
+`POST …/checkpoint/segment` with `{"anchor": <checkpoint> | null, "targetVersion": <n> | null}`. A null anchor is genesis (version 0, all-zero digest).
+
+**One call:**
+- verifies from the anchor toward `targetVersion` in one snapshot;
+- stops at the 10,000-row or time budget;
+- returns `VALID_SEGMENT` with `verifiedFromVersion..verifiedToVersion`, `complete`, `stopReason` (`ROW_BUDGET` or `TIME_BUDGET`) and a `candidate` at `verifiedToVersion`.
+
+**Run to completion:**
+1. Send the first request with no target. The response pins `targetVersion` to the head at that moment.
+2. Store the candidate outside the journal database.
+3. Call again with that candidate as the anchor and the same `targetVersion`. Later appends cannot move the end.
+4. Repeat until `complete` is true.
+5. From the completed candidate, continue with `advance`.
+
+**Statuses without a candidate:**
+- `LIMIT_EXCEEDED`: no row past the anchor could be verified;
+- `CHECKPOINT_MISMATCH`, `ROLLBACK`, `MISSING_RESOURCE`, `INVALID`.
+
+**What it proves (`basis: SEGMENTED_VERIFICATION`):** every step re-hashed its rows in its own snapshot and linked them to the anchor. Earlier steps are not re-hashed. This is weaker than full verification, which uses one snapshot.
+
+**What changes between steps:**
+- A restore, a deletion or a rewrite that reaches the anchor is caught by the next step (`ROLLBACK`, `MISSING_RESOURCE`, `CHECKPOINT_MISMATCH`).
+- Content edited in an already-verified range with its stored digests intact is not caught.
+- History rewritten before the run started is not caught either: the chain has no external anchor before genesis.
+
+**Trust:** a candidate is only a candidate. It becomes a trusted checkpoint when you store it outside the database's trust boundary; the server vouches for no anchor. Nothing is stored server-side.
 
 See ADR 0003 for statuses and limits.
 
@@ -46,4 +75,4 @@ These rules restate the existing limit (TD-24, ADR 0003, `initial-checkpoint-gap
    - Reading a digest from the database and calling it a checkpoint is **not** trusted. It assumes the database is honest, which is what the checkpoint is meant to check.
    - Treat such resources as unverifiable, and record that in your own risk register.
    - Avoid creating them, for example by importing long histories without exporting a checkpoint early.
-6. **Follow-up design (not implemented).** A trusted bootstrap for long histories, such as resumable full verification or a segment scheme, is open work under TD-24. The alternatives are in `initial-checkpoint-gap.md`; the owner decides after the freeze.
+6. **Long histories without a checkpoint (2026-12-17).** Use segmented verification from genesis (above) to obtain a first candidate, store it externally, then roll forward with `advance`. Its basis is `SEGMENTED_VERIFICATION`, not full verification. Exporting early (rule 1) still gives the stronger single-snapshot basis.

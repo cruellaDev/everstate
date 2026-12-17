@@ -295,4 +295,46 @@ class EverstateClientTest {
             assertTrue(Duration.ofNanos(System.nanoTime() - started).compareTo(Duration.ofSeconds(1)) < 0);
         }
     }
+    @Test void checkpointAwareReconcileSegmentAndReasons() throws Exception {
+        var checkpoint = new Models.Checkpoint(1, UUID.randomUUID(), "installation", "one", 3, "a".repeat(64));
+        var context = Models.SnapshotContext.unknown();
+        response = "{\"differences\":[],\"compared\":0,\"snapshotContext\":{\"completeness\":\"UNKNOWN\",\"consistency\":\"UNKNOWN\",\"watermark\":null}," +
+            "\"snapshotAssessment\":\"INCONCLUSIVE\",\"snapshotWarning\":\"w\"}";
+        try (var client = EverstateClient.builder(uri(), key).build()) {
+            // Without checkpoints the request body is unchanged and the report has no verification.
+            assertNull(client.preview(new Models.PreviewRequest("installation", java.util.List.of(), context)).verification());
+            assertFalse(requests.getLast().contains("checkpoints"));
+            response = response.substring(0, response.length() - 1) + (",\"verification\":{\"basis\":\"MIXED\",\"rowsVerified\":5," +
+                "\"resources\":[{\"resourceId\":\"one\",\"basis\":\"CHECKPOINT_VERIFICATION\",\"verifiedFromVersion\":3,\"verifiedToVersion\":4}],\"statement\":\"s\"}}");
+            var report = client.preview(new Models.PreviewRequest("installation", java.util.List.of(), context, java.util.List.of(checkpoint)));
+            assertTrue(requests.getLast().contains("\"checkpoints\":[{"));
+            assertEquals("MIXED", report.verification().basis());
+            assertEquals(3, report.verification().resources().getFirst().verifiedFromVersion());
+
+            response = "{\"status\":\"VALID_SINCE_CHECKPOINT\",\"checkpointVersion\":3,\"headVersion\":4,\"verifiedFromVersion\":3,\"verifiedToVersion\":4}";
+            assertEquals(4L, client.verifyCheckpoint(checkpoint).verifiedToVersion());
+            assertTrue(requests.getLast().startsWith("/v1/journal/installation/one/checkpoint/verify {"));
+            response = "{\"verification\":" + response + ",\"candidate\":null}";
+            assertNull(client.advanceCheckpoint(checkpoint).candidate());
+            assertTrue(requests.getLast().startsWith("/v1/journal/installation/one/checkpoint/advance {"));
+
+            response = "{\"status\":\"VALID_SEGMENT\",\"basis\":\"SEGMENTED_VERIFICATION\",\"anchorVersion\":0,\"targetVersion\":9," +
+                "\"headVersion\":9,\"verifiedFromVersion\":1,\"verifiedToVersion\":3,\"complete\":false,\"stopReason\":\"TIME_BUDGET\"," +
+                "\"candidate\":{\"schemaVersion\":1,\"projectId\":\"" + checkpoint.projectId() + "\",\"resourceType\":\"installation\"," +
+                "\"resourceId\":\"one\",\"version\":3,\"digest\":\"" + "a".repeat(64) + "\"}}";
+            var step = client.segmentCheckpoint("installation", "one", Models.SegmentRequest.genesis());
+            assertEquals("/v1/journal/installation/one/checkpoint/segment {}", requests.getLast());
+            assertEquals(new Models.SegmentRequest(checkpoint, 9L), step.next());
+            client.segmentCheckpoint("installation", "one", step.next());
+            assertTrue(requests.getLast().contains("\"targetVersion\":9") && requests.getLast().contains("\"anchor\":{"));
+            var done = new Models.CheckpointSegment("VALID_SEGMENT", "SEGMENTED_VERIFICATION", 3, 9L, 9L, 3L, 9L, true, null, null, null, checkpoint);
+            assertThrows(IllegalStateException.class, done::next);
+
+            status = 409;
+            response = "{\"code\":\"VERIFICATION_LIMIT_EXCEEDED\",\"reason\":\"TIME_BUDGET\"}";
+            var failure = assertThrows(SdkException.class, () -> client.preview(new Models.PreviewRequest("installation", java.util.List.of(), context)));
+            assertEquals(SdkException.Category.VERIFICATION_LIMIT_EXCEEDED, failure.category());
+            assertEquals("TIME_BUDGET", failure.reason());
+        }
+    }
 }

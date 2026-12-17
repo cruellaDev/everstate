@@ -1,6 +1,6 @@
 # Initial checkpoint gap: analysis and release impact (2026-12-08)
 
-Status: analysis, owner approved. **No new verification system is implemented** (not approved). Appends past 10,000 versions stay allowed.
+Status: analysis, owner approved. **2026-12-17:** option C (segmented verification from genesis or a caller checkpoint, with a pinned target and a time budget) is implemented under TD-24; see `checkpoints.md`. Appends past 10,000 versions stay allowed.
 
 ## Problem
 

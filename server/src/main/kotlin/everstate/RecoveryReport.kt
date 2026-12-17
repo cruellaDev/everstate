@@ -1,12 +1,14 @@
 package everstate
 
+import com.fasterxml.jackson.annotation.JsonInclude
 import java.time.Instant
 
 data class ReviewItem(val difference: Difference, val guidance: String)
 data class RecoveryReport(val schemaVersion: Int, val generatedAt: String, val resourceType: String,
                           val compared: Int, val counts: Map<String, Int>, val items: List<ReviewItem>,
                           val warning: String, val snapshotContext: SnapshotContext,
-                          val snapshotAssessment: String, val snapshotWarning: String) {
+                          val snapshotAssessment: String, val snapshotWarning: String,
+                          @get:JsonInclude(JsonInclude.Include.NON_NULL) val verification: VerificationCoverage? = null) {
     companion object {
         fun create(type: String, result: ReconciliationReport) = RecoveryReport(
             2, Instant.now().toString(), type, result.compared,
@@ -21,6 +23,6 @@ data class RecoveryReport(val schemaVersion: Int, val generatedAt: String, val r
                     else -> "Investigate divergence and verify authoritative state before changes."
                 })
             }, "Review only. Journal claims are not proof of external effects. No changes applied.",
-            result.snapshotContext, result.snapshotAssessment, result.snapshotWarning)
+            result.snapshotContext, result.snapshotAssessment, result.snapshotWarning, result.verification)
     }
 }
