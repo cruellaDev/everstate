@@ -36,8 +36,10 @@ import java.util.concurrent.Executors
  *
  *     EVERSTATE_RECONCILE_MEMORY=true ./gradlew test --tests everstate.ReconciliationHttpMemoryTest
  *
- * EVERSTATE_RECONCILE_TIMEOUT=true additionally runs the CPU-bound case (stored `1e999` numbers) that ends at the
- * 30 s transaction timeout. Run under a constrained test heap; figures are approximate.
+ * EVERSTATE_RECONCILE_TIMEOUT=true additionally runs the CPU-bound case (TD-27): stored `1e999` numbers, or
+ * EVERSTATE_RECONCILE_NUMBER, in 4 projects; it reports append time and reconcile status/time for one request and for
+ * 16 concurrent requests. Before TD-27 one request ended at the 30 s transaction timeout. Run under a constrained
+ * test heap; figures are approximate.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Testcontainers
@@ -74,16 +76,18 @@ class ReconciliationHttpMemoryTest {
             HttpResponse.BodyHandlers.ofString())
 
     /** One append over HTTP (proves the API accepts the payload), the rest directly for setup speed. */
-    private fun populate(project: UUID, token: String, resources: Int, number: String, count: Int) {
+    private fun populate(project: UUID, token: String, resources: Int, number: String, count: Int): Double {
         val payload = """{"n":[${List(count) { number }.joinToString(",")}]}"""
         val first = post("/v1/journal", token, """{"resourceType":"memory","resourceId":"r0000","expectedVersion":0,
             "idempotencyKey":"k-r0000","operation":"REGISTERED","payload":$payload}""")
         assertEquals(200, first.statusCode(), first.body())
         val node = mapper.readTree(payload)
+        val begin = System.nanoTime()
         for (i in 1 until resources) {
             val id = "r%04d".format(i)
             journal.append(project, AppendRequest("memory", id, 0, "k-$id", "REGISTERED", node))
         }
+        return (System.nanoTime() - begin) / 1e6 / (resources - 1)
     }
 
     @Test fun maximumBodiesAndHeadsAtFullAdmissionOverHttp() {
@@ -131,14 +135,27 @@ class ReconciliationHttpMemoryTest {
 
     @Test
     @EnabledIfEnvironmentVariable(named = "EVERSTATE_RECONCILE_TIMEOUT", matches = "true")
-    fun cpuBoundReconcileEndsAtTheTransactionTimeoutOverHttp() {
-        val (project, token) = key()
-        populate(project, token, 300, "1e999", 260)
-        val begin = System.nanoTime()
-        val response = post("/v1/journal/reconcile", token, """{"resourceType":"memory","resources":[]}""")
-        val seconds = (System.nanoTime() - begin) / 1e9
-        assertEquals(503, response.statusCode(), response.body())
-        assertEquals("DATABASE_UNAVAILABLE", mapper.readTree(response.body())["code"].asText())
-        println("RECONCILE_HTTP_TIMEOUT status=${response.statusCode()} seconds=${"%.1f".format(seconds)}")
+    fun cpuBoundReconcileOverHttp() {
+        val number = System.getenv("EVERSTATE_RECONCILE_NUMBER") ?: "1e999"
+        val projects = List(4) { key() }
+        val appendMs = projects.map { (project, token) -> populate(project, token, 300, number, 260) }
+        val body = """{"resourceType":"memory","resources":[]}"""
+        fun reconcile(token: String): Pair<HttpResponse<String>, Double> {
+            val begin = System.nanoTime()
+            val response = post("/v1/journal/reconcile", token, body)
+            // Fail-closed either way: a complete report, or the transaction timeout and no partial result.
+            if (response.statusCode() == 200) assertEquals(300, mapper.readTree(response.body())["compared"].asInt())
+            else assertEquals("DATABASE_UNAVAILABLE", mapper.readTree(response.body())["code"].asText(), response.body())
+            return response to (System.nanoTime() - begin) / 1e9
+        }
+        val single = reconcile(projects[0].second)
+        val executor = Executors.newFixedThreadPool(16)
+        val concurrent = try {
+            executor.invokeAll(projects.flatMap { (_, token) -> List(4) { Callable { reconcile(token) } } }).map { it.get() }
+        } finally { executor.shutdown() }
+        println("RECONCILE_HTTP_CPU number=${number.take(12)}(${number.length} chars) x260 heads=300 projects=4 " +
+            "appendMs=${appendMs.map { "%.1f".format(it) }} single=${single.first.statusCode()}/${"%.1f".format(single.second)}s " +
+            "concurrent16=${concurrent.groupingBy { it.first.statusCode() }.eachCount()} " +
+            "seconds=${concurrent.map { "%.1f".format(it.second) }}")
     }
 }
