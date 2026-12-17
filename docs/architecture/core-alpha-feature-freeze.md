@@ -87,7 +87,8 @@ Supported versions follow `runtime-support.md`: Java 21, PostgreSQL 17, Spring B
 - **Per instance:** 16 global and 4 per-project concurrent synchronous `/v1` requests (configurable, with 1 ≤ project ≤ global). DB pool 10. Append lock timeout 5 s; transaction timeout 30 s. Body receipt deadline 30 s plus up to the 60 s idle timeout. Body limit 2 MiB, with a normalized payload budget.
 - **Verification:**
   - 10,000 rows per request.
-  - A resource past 10,000 versions has no full verification, export or reconcile. It needs rolling checkpoints kept externally.
+  - A resource past 10,000 versions has no full verification or export. It needs rolling checkpoints kept externally.
+  - Reconcile re-verifies every head of the type from version 1 and stops at 10,000 versions **summed over all resources of the type** (for example 1,000 resources with 11 versions each), even when every resource is far below 10,000. Checkpoints do not raise this limit.
   - Appends are never refused.
 - **Admission and protection:** no rate limiting beyond the optional NGINX per-IP limits. NGINX is optional. No distributed quota and no SDK auto-retry.
 

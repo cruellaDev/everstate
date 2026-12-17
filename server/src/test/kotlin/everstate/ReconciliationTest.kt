@@ -29,6 +29,7 @@ class ReconciliationTest {
     @Autowired lateinit var jdbc: JdbcTemplate
     @Autowired lateinit var journal: Journal
     @Autowired lateinit var reconciliation: Reconciliation
+    @Autowired lateinit var integrity: Integrity
     @Autowired lateinit var mapper: ObjectMapper
     @Test fun restoredSnapshotFindsMissingStaleAndRevoked() {
         val project = UUID.randomUUID()
@@ -112,5 +113,89 @@ class ReconciliationTest {
                 assertEquals(result.snapshotWarning, exported.snapshotWarning)
             }
         }
+    }
+
+    /** Insert a valid digest-v1 chain of [versions] rows directly (fast setup for verification-budget tests). */
+    private fun chain(project: UUID, id: String, versions: Int) {
+        jdbc.update("INSERT INTO resource_heads(project_id, resource_type, resource_id, version) VALUES (?, 'installation', ?, ?)",
+            project, id, versions.toLong())
+        val payload = CanonicalPayload.encode(StoredPayload.read("{}"))
+        var previous = ByteArray(32)
+        val rows = (1..versions).map { version ->
+            val entry = UUID.randomUUID()
+            val recordedAt = java.time.Instant.parse("2026-01-01T00:00:00Z").plusMillis(version.toLong())
+            val digest = JournalDigest.compute(project, "installation", id, version.toLong(), entry, "UPDATED",
+                "$id-$version", payload, previous, recordedAt)
+            arrayOf<Any>(entry, project, id, version.toLong(), "$id-$version",
+                recordedAt.atOffset(java.time.ZoneOffset.UTC), previous, digest).also { previous = digest }
+        }
+        jdbc.batchUpdate("""INSERT INTO journal_entries(id, project_id, resource_type, resource_id, version,
+            idempotency_key, operation, payload, recorded_at, digest_version, previous_digest, digest)
+            VALUES (?, ?, 'installation', ?, ?, ?, 'UPDATED', '{}'::jsonb, ?, 1, ?, ?)""", rows)
+    }
+
+    // 2026-12-16: the 10,000-row verification budget is the sum over every resource of the type, not per resource.
+    @Test fun verificationBudgetIsTheSumOverAllResourcesOfTheType() {
+        val project = UUID.randomUUID()
+        jdbc.update("INSERT INTO projects(id) VALUES (?)", project)
+        chain(project, "a", 5000)
+        chain(project, "b", 5000)
+        val empty = mapper.readTree("{}")
+        val snapshot = listOf(SnapshotResource("a", 5000, empty), SnapshotResource("b", 5000, empty))
+        val atBudget = reconciliation.compare(project, "installation", snapshot)
+        assertEquals(2, atBudget.compared)
+        assertTrue(atBudget.differences.isEmpty())
+        chain(project, "c", 1)
+        for (id in listOf("a", "b", "c")) assertEquals("VALID", integrity.verify(project, "installation", id).status)
+        val over = assertThrows(JournalConflict::class.java) {
+            reconciliation.compare(project, "installation", snapshot + SnapshotResource("c", 1, empty))
+        }
+        assertEquals(ApiError.VERIFICATION_LIMIT_EXCEEDED, over.code)
+    }
+
+    // Rows are streamed in batches of 100; a corrupt row in a later batch must still block recovery.
+    @Test fun corruptionInALaterVerificationBatchStillBlocksRecovery() {
+        val project = UUID.randomUUID()
+        jdbc.update("INSERT INTO projects(id) VALUES (?)", project)
+        chain(project, "long", 250)
+        jdbc.execute("ALTER TABLE journal_entries DISABLE TRIGGER journal_no_mutation")
+        try {
+            assertEquals(1, jdbc.update("""UPDATE journal_entries SET payload='{"x":1}'::jsonb
+                WHERE project_id=? AND version=180""", project))
+        } finally { jdbc.execute("ALTER TABLE journal_entries ENABLE TRIGGER journal_no_mutation") }
+        assertEquals(IntegrityResult("INVALID", 179, 250, 180, "DIGEST_MISMATCH"),
+            integrity.verify(project, "installation", "long"))
+        val blocked = assertThrows(JournalConflict::class.java) {
+            reconciliation.compare(project, "installation", emptyList())
+        }
+        assertEquals(ApiError.JOURNAL_UNVERIFIED, blocked.code)
+    }
+
+    // Streaming keeps only differences; the result must still list every kind in the previous order (Kotlin string order
+    // over journal and snapshot-only rows together), not the streamed journal order with snapshot-only rows appended.
+    @Test fun everyResourceDifferingKeepsAllKindsInStableOrder() {
+        val project = UUID.randomUUID()
+        jdbc.update("INSERT INTO projects(id) VALUES (?)", project)
+        val active = mapper.readTree("""{"status":"ACTIVE"}""")
+        fun record(id: String, version: Long, op: String = "REGISTERED") =
+            journal.append(project, AppendRequest("installation", id, version, "$id-$version", op, active))
+        record("B", 0)
+        record("_ahead", 0)
+        record("a", 0); record("a", 1, "UPDATED")
+        record("missing", 0)
+        record("rev", 0); record("rev", 1, "REVOKED")
+        val other = mapper.readTree("""{"status":"OTHER"}""")
+        val report = reconciliation.compare(project, "installation", listOf(
+            SnapshotResource("Ab", 3, active), SnapshotResource("rev", 2, active), SnapshotResource("a", 1, active),
+            SnapshotResource("_ahead", 2, active), SnapshotResource("B", 1, other)),
+            SnapshotContext(SnapshotCompleteness.COMPLETE, SnapshotConsistency.QUIESCED))
+        assertEquals(listOf(
+            Difference("Ab", "UNTRACKED", 3, null, null),
+            Difference("B", "PAYLOAD_MISMATCH", 1, 1, "REGISTERED"),
+            Difference("_ahead", "AHEAD_OF_JOURNAL", 2, 1, "REGISTERED"),
+            Difference("a", "STALE", 1, 2, "UPDATED"),
+            Difference("missing", "MISSING_FROM_SNAPSHOT", null, 1, "REGISTERED"),
+            Difference("rev", "REVOKED_OR_DELETED_PRESENT", 2, 2, "REVOKED")), report.differences)
+        assertEquals(6, report.compared)
     }
 }
