@@ -88,7 +88,10 @@ class Integrity(private val jdbc: JdbcTemplate) {
             return null
         }
         while (true) {
-            if (expired(deadline)) return IntegrityResult("LIMIT_EXCEEDED", checked, head, reason = "TIME_BUDGET")
+            // Once every row up to the target is verified, only the closing read remains (it still catches rows past the
+            // head); a deadline passing now must not turn completed verification into LIMIT_EXCEEDED.
+            if (base + checked < target && expired(deadline))
+                return IntegrityResult("LIMIT_EXCEEDED", checked, head, reason = "TIME_BUDGET")
             var rows = 0
             // Rows are read one at a time (fetch size) instead of materialising the batch: a batch of 100 maximum payloads
             // would otherwise hold ~25 MiB of text per request before any row is hashed.

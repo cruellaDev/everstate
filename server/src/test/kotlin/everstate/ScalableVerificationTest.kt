@@ -213,6 +213,20 @@ class ScalableVerificationTest {
         assertNull(blocked(null).reason)
     }
 
+    @Test fun deadlineAfterTheLastTargetRowDoesNotHideCompletedVerification() {
+        append("e", 3)
+        val digest = { version: Long -> HexFormat.of().parseHex(stored("e", version)) }
+        val expired = System.nanoTime() - 1
+        // Every row up to the target is verified and the deadline has passed: the closing read completes it.
+        assertEquals(IntegrityResult("VALID", 0, 3), integrity.chain(project, type, "e", 3, 3, digest(3), expired))
+        assertEquals(IntegrityResult("VALID", 0, 3), integrity.chain(project, type, "e", 3, 2, digest(2), expired, target = 2))
+        // The closing read still reports a row past the head.
+        assertEquals(IntegrityResult("INVALID", 0, 2, 3, "HEAD_MISMATCH"), integrity.chain(project, type, "e", 2, 2, digest(2), expired))
+        // With rows still to verify, the time budget stops as before.
+        assertEquals(IntegrityResult("LIMIT_EXCEEDED", 0, 3, reason = "TIME_BUDGET"),
+            integrity.chain(project, type, "e", 3, 2, digest(2), expired))
+    }
+
     @Test fun segmentedVerificationResumesToAPinnedTarget() {
         bulk("long", 10050)
         val first = checkpoints.segment(project, type, "long", SegmentRequest())
