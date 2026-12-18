@@ -43,7 +43,7 @@ Re-checked against the owner's invariants. The direction holds, but it cannot be
 ### Why existing responses cannot carry it
 
 - `compare` returns `MATCH_EXTENDED` only after re-hashing the whole chain from version 1 (`integrityStatus: VALID`). Suffix verification checks that the stored digest at the checkpoint version equals the trusted digest and re-hashes only later rows. Rows at or before the checkpoint whose content was edited while their stored digests were left unchanged are **not** detected; full verification detects them. Returning `MATCH_EXTENDED`/`VALID` for a suffix result would silently weaken both values.
-- `export` requires a full `VALID` chain, so a resource beyond 10,000 versions can never get a new checkpoint. Suffix verification is useful only if a new checkpoint can be issued from an older trusted one (rolling checkpoints).
+- `export` requires a full `VALID` chain, so a resource beyond 10,000 versions can never get a new checkpoint from it (2026-12-17: `checkpoint/segment` now provides a weaker, multi-snapshot path; see the end of this ADR). Suffix verification is useful only if a new checkpoint can be issued from an older trusted one (rolling checkpoints).
 - Reconciliation has no field to supply trusted checkpoints.
 
 ### Proposed contract (additive, opt-in)
@@ -109,7 +109,7 @@ Compare is unchanged. Two endpoints were added with the same conventions as comp
   - `JournalApiTest.checkpointSuffixVerificationHttpContract` and the shared authentication list.
   - `DatabaseRestoreTest.journalDatabaseRestoreIsDetectedByNewerExternalCheckpoint` (real `pg_dump`/`pg_restore`).
 
-### First checkpoint beyond 10,000 versions (not solved by suffix verification; proposal)
+### First checkpoint beyond 10,000 versions (not solved by suffix verification; proposal, implemented 2026-12-17 as `checkpoint/segment`, see the end of this ADR)
 
 Full analysis, comparison of alternatives and release impact: [initial-checkpoint-gap.md](../architecture/initial-checkpoint-gap.md).
 

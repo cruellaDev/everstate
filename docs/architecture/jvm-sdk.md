@@ -26,6 +26,18 @@ Package: `dev.everstate.sdk`. Construct with `EverstateClient.builder(URI, apiKe
 
 `SdkException.reason()` exposes the problem `reason`, for example `TIME_BUDGET`. The SDK stores no checkpoint: keeping candidates outside the journal database is the caller's job.
 
+The checkpoint responses are checked for consistency before they are returned. Any of the following fails closed as `INVALID_RESPONSE`:
+- A `VALID_SEGMENT` without its target, range or candidate.
+- A segment range that does not start at the anchor, makes no progress past it, or passes the target.
+- A candidate that is not at `verifiedToVersion`.
+- `complete` that disagrees with reaching the target.
+- A segment response for a different anchor or a changed `targetVersion`.
+- A candidate for another resource or project.
+- A candidate on any status other than `VALID_SEGMENT`, or an `advance` candidate without `VALID_SINCE_CHECKPOINT`.
+- A reconcile with `checkpoints` whose `verification` is missing, does not start each of those resources at its checkpoint, or mislabels a mixed basis.
+
+Unknown statuses stay strings. They are returned as data with no candidate, and `next()` refuses to continue from them.
+
 Request/response records are public nested types under `Models`. Constructors are directly usable from Java and Kotlin. Snapshot completeness, consistency, difference kinds, integrity/comparison statuses and API problem codes remain strings: new server values are not silently mapped to existing values. Unknown response properties are ignored; malformed JSON, trailing values and structurally invalid required response fields fail closed. SDK and server can eventually version independently; this is an unreleased Alpha API, not a promise of stable binary compatibility. Additive server properties and future string values are compatible; constructor/signature changes require explicit compatibility review. No Maven artifact has been published.
 
 Resource path components are UTF-8 percent-encoded, never concatenated as raw URLs. NUL, invalid Unicode, dot segments and oversized/blank components are rejected without echoing input. HTTP servers/proxies can still reject encoded slashes; the SDK does not bypass their path policies. The SDK does not perform recovery actions or replay external effects. Caller-asserted snapshot completeness/coordination and opaque watermarks retain their server meaning; neither a successful preview nor zero differences proves external state correctness.
