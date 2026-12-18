@@ -191,7 +191,7 @@ public final class Models {
             if ("VALID_SEGMENT".equals(status)) {
                 if (targetVersion == null || headVersion == null || verifiedFromVersion == null || verifiedToVersion == null ||
                     candidate == null || failedVersion != null || verifiedFromVersion != Math.max(anchorVersion, 1) ||
-                    verifiedToVersion < anchorVersion || (verifiedToVersion == anchorVersion && !complete) ||
+                    verifiedToVersion < verifiedFromVersion || (verifiedToVersion == anchorVersion && !complete) ||
                     verifiedToVersion > targetVersion || targetVersion > headVersion ||
                     candidate.version() != verifiedToVersion || complete != (verifiedToVersion.longValue() == targetVersion) ||
                     complete == (stopReason != null))

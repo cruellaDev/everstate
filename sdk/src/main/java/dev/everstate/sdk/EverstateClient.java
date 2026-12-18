@@ -112,7 +112,10 @@ public final class EverstateClient implements AutoCloseable {
             result -> "SEGMENTED_VERIFICATION".equals(result.basis()) &&
                 result.anchorVersion() == (anchor == null ? 0 : anchor.version()) &&
                 (request.targetVersion() == null || result.targetVersion() == null || request.targetVersion().equals(result.targetVersion())) &&
-                forResource(result.candidate(), type, id, anchor));
+                forResource(result.candidate(), type, id, anchor) &&
+                // A candidate at the anchor version is the anchor row re-verified: it must carry the anchor's digest.
+                (anchor == null || result.candidate() == null || result.candidate().version() != anchor.version() ||
+                    anchor.digest().equals(result.candidate().digest())));
     }
     private String resource(String type, String id) { return "/v1/journal/" + segment(type) + "/" + segment(id); }
     private static String segment(String value) {

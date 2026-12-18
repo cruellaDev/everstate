@@ -433,6 +433,16 @@ class EverstateClientTest {
             response = segment(9, 9, 9, false, "\"TIME_BUDGET\"", good);
             assertEquals(SdkException.Category.INVALID_RESPONSE, assertThrows(SdkException.class,
                 () -> client.segmentCheckpoint("installation", "one", new Models.SegmentRequest(atTarget, 9L))).category());
+            // ...and a candidate at the anchor version must carry the anchor's digest.
+            response = segment(9, 9, 9, true, "null", good.replace("a".repeat(64), "b".repeat(64)));
+            assertEquals(SdkException.Category.INVALID_RESPONSE, assertThrows(SdkException.class,
+                () -> client.segmentCheckpoint("installation", "one", new Models.SegmentRequest(atTarget, 9L))).category());
+            // From genesis an empty range is never a completed segment.
+            response = "{\"status\":\"VALID_SEGMENT\",\"basis\":\"SEGMENTED_VERIFICATION\",\"anchorVersion\":0,\"targetVersion\":0," +
+                "\"headVersion\":0,\"verifiedFromVersion\":1,\"verifiedToVersion\":0,\"complete\":true,\"stopReason\":null,\"candidate\":" +
+                checkpointJson(project, "one", 0) + "}";
+            assertEquals(SdkException.Category.INVALID_RESPONSE, assertThrows(SdkException.class,
+                () -> client.segmentCheckpoint("installation", "one", Models.SegmentRequest.genesis())).category());
             // The anchor must name the resource of the path, before anything is sent.
             int sent = requests.size();
             assertThrows(IllegalArgumentException.class, () -> client.segmentCheckpoint("installation", "two", resume));
