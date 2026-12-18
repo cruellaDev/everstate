@@ -88,17 +88,18 @@ class ApiProblems(private val mapper: ObjectMapper) {
         if (error.status.is5xxServerError) logger.warn("API failure: {} ({})", error.name, exception.javaClass.simpleName)
     }
 
-    fun problem(error: ApiError, status: HttpStatusCode = error.status): ProblemDetail =
+    fun problem(error: ApiError, status: HttpStatusCode = error.status, reason: String? = null): ProblemDetail =
         ProblemDetail.forStatusAndDetail(status, error.detail).apply {
             type = URI.create("urn:everstate:problem:" + error.name.lowercase(Locale.ROOT).replace('_', '-'))
             setProperty("code", error.name)
             setProperty("error", error.detail)
+            reason?.let { setProperty("reason", it) }
         }
 
-    fun response(error: ApiError, status: HttpStatusCode = error.status): ResponseEntity<Any> =
+    fun response(error: ApiError, status: HttpStatusCode = error.status, reason: String? = null): ResponseEntity<Any> =
         ResponseEntity.status(status).contentType(MediaType.APPLICATION_PROBLEM_JSON)
             .headers { if (status.value() == 401) it.set(HttpHeaders.WWW_AUTHENTICATE, "Bearer") }
-            .body(problem(error, status))
+            .body(problem(error, status, reason))
 
     fun write(request: HttpServletRequest, response: HttpServletResponse, error: ApiError, status: HttpStatusCode = error.status) {
         if (response.isCommitted) return
@@ -120,7 +121,8 @@ class ApiProblems(private val mapper: ObjectMapper) {
 @RestControllerAdvice
 class ApiExceptionHandler(private val problems: ApiProblems) : ResponseEntityExceptionHandler() {
     @ExceptionHandler(Exception::class)
-    fun applicationFailure(exception: Exception): ResponseEntity<Any> = problems.response(problems.classify(exception))
+    fun applicationFailure(exception: Exception): ResponseEntity<Any> =
+        problems.response(problems.classify(exception), reason = (exception as? JournalConflict)?.reason)
 
     override fun handleExceptionInternal(exception: Exception, body: Any?, headers: HttpHeaders,
                                          statusCode: HttpStatusCode, request: WebRequest): ResponseEntity<Any>? {

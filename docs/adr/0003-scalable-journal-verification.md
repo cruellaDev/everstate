@@ -1,6 +1,6 @@
 # ADR 0003: Scalable journal verification (proposed)
 
-Status: **ACCEPTED for the separate verify/advance endpoints as implemented (owner 2026-12-08, second decision); reconcile integration and first-checkpoint bootstrap remain PROPOSED.** Date: 2026-12-08. Debt: TD-24 (architecture review P1-2). Owner decision 2026-12-08: do **not** refuse appends beyond 10,000 versions.
+Status: **ACCEPTED for the separate verify/advance endpoints as implemented (owner 2026-12-08, second decision). Reconcile integration, a verification time budget and segmented first-checkpoint verification were approved by the owner on 2026-12-17 and are implemented (see the end of this ADR).** Date: 2026-12-08. Debt: TD-24 (architecture review P1-2). Owner decision 2026-12-08: do **not** refuse appends beyond 10,000 versions.
 
 ## Context
 
@@ -43,7 +43,7 @@ Re-checked against the owner's invariants. The direction holds, but it cannot be
 ### Why existing responses cannot carry it
 
 - `compare` returns `MATCH_EXTENDED` only after re-hashing the whole chain from version 1 (`integrityStatus: VALID`). Suffix verification checks that the stored digest at the checkpoint version equals the trusted digest and re-hashes only later rows. Rows at or before the checkpoint whose content was edited while their stored digests were left unchanged are **not** detected; full verification detects them. Returning `MATCH_EXTENDED`/`VALID` for a suffix result would silently weaken both values.
-- `export` requires a full `VALID` chain, so a resource beyond 10,000 versions can never get a new checkpoint. Suffix verification is useful only if a new checkpoint can be issued from an older trusted one (rolling checkpoints).
+- `export` requires a full `VALID` chain, so a resource beyond 10,000 versions can never get a new checkpoint from it (2026-12-17: `checkpoint/segment` now provides a weaker, multi-snapshot path; see the end of this ADR). Suffix verification is useful only if a new checkpoint can be issued from an older trusted one (rolling checkpoints).
 - Reconciliation has no field to supply trusted checkpoints.
 
 ### Proposed contract (additive, opt-in)
@@ -109,7 +109,7 @@ Compare is unchanged. Two endpoints were added with the same conventions as comp
   - `JournalApiTest.checkpointSuffixVerificationHttpContract` and the shared authentication list.
   - `DatabaseRestoreTest.journalDatabaseRestoreIsDetectedByNewerExternalCheckpoint` (real `pg_dump`/`pg_restore`).
 
-### First checkpoint beyond 10,000 versions (not solved by suffix verification; proposal)
+### First checkpoint beyond 10,000 versions (not solved by suffix verification; proposal, implemented 2026-12-17 as `checkpoint/segment`, see the end of this ADR)
 
 Full analysis, comparison of alternatives and release impact: [initial-checkpoint-gap.md](../architecture/initial-checkpoint-gap.md).
 
@@ -118,3 +118,42 @@ A resource that passed 10,000 versions before any checkpoint was exported can no
 **Minimal proposal (needs approval; it extends the response contract):** allow `advance` from the genesis anchor (version 0, the all-zero digest, a public constant that needs no trust), and allow a budget-bounded candidate below the head (`verifiedToVersion < headVersion`, stated explicitly, never reported as complete). The caller retains each candidate externally and repeats.
 
 The guarantee equals rolling suffix verification across several snapshots. Each segment is hashed in its own snapshot, and earlier segments are not re-hashed at the end. That is weaker than one-snapshot full verification, so it must be reported with a distinct basis. Not implemented.
+
+## Implementation 2026-12-17: reconcile, time budget, segmented verification (TD-24)
+
+The owner approved all three for Core Alpha (limited feature-freeze exception). Digest v1, the schema, the 30 s timeout and the 10,000-row budget are unchanged. Nothing is stored server-side.
+
+### Reconcile
+- **Request:** optional `checkpoints`. A head with a checkpoint reuses `verifySince` in the reconcile's single repeatable-read snapshot. A head without one is fully verified.
+- **Budget:** rows actually re-hashed, anchor rows included, summed over the type.
+- **Fail-closed:** mismatch, rollback, a checkpoint whose resource has no head, and a failed suffix block the reconcile (`JOURNAL_UNVERIFIED`, problem `reason`). Duplicate, foreign or malformed checkpoints are `400`.
+- **Response:** an opt-in `verification` field: `FULL_VERIFICATION`, `CHECKPOINT_VERIFICATION` or `MIXED`, per-resource ranges and a fixed statement.
+
+### Time budget
+- `Integrity.deadline()` is monotonic (`System.nanoTime`) and taken once at the outermost verifying entry: `integrity`, `export`, `compare`, `verify`, `advance`, `segment` and reconcile.
+- Work stops 5 s (`TIME_RESERVE_NANOS`) before the 30 s transaction timeout and returns `LIMIT_EXCEEDED` with reason `TIME_BUDGET`. For reconcile and export that is `409 VERIFICATION_LIMIT_EXCEEDED` with a problem `reason`.
+- It is checked before each row and each fetch, and in the reconcile head comparison.
+- The row budget keeps its reason-less result.
+- A real database timeout stays `503 DATABASE_UNAVAILABLE`. 503 is not eliminated: a single slow query or the database itself can still exceed the reserve.
+
+### Segment
+- `POST …/checkpoint/segment` (option C of `initial-checkpoint-gap.md`): genesis or a caller checkpoint as anchor, a `targetVersion` pinned by the first response, and a candidate only up to the last row verified in the call.
+- Basis `SEGMENTED_VERIFICATION`: one snapshot per step, earlier steps not re-hashed.
+
+### Guarantee terms, kept distinct
+- **Full verification:** one snapshot, from version 1.
+- **Checkpoint verification:** from a caller checkpoint, earlier rows not re-hashed.
+- **Segmented verification:** several snapshots.
+- **Checkpoint candidate:** a server output.
+- **Trusted checkpoint:** a candidate the caller stores outside the database boundary.
+
+### Not detected (pinned by tests)
+- A consistent rewrite of history after a checkpoint, up to but not including its version.
+- Content edits with intact digests in already-verified or pre-checkpoint ranges.
+- Anything about the truth of external state.
+
+### Tests
+- `ScalableVerificationTest`
+- `JournalApiTest.checkpointReconcileAndSegmentHttpContract`
+- the SDK test
+- the opt-in `ReconciliationHttpMemoryTest.cpuBoundRecoveryOverHttp`

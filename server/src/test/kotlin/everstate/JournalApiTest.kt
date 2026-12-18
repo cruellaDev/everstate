@@ -76,6 +76,7 @@ class JournalApiTest {
             post("/v1/journal/installation/one/checkpoint/compare").contentType("application/json").content("{}"),
             post("/v1/journal/installation/one/checkpoint/verify").contentType("application/json").content("{}"),
             post("/v1/journal/installation/one/checkpoint/advance").contentType("application/json").content("{}"),
+            post("/v1/journal/installation/one/checkpoint/segment").contentType("application/json").content("{}"),
             post("/v1/journal/reconcile").contentType("application/json").content(snapshot),
             post("/v1/journal/reconcile/report").contentType("application/json").content(snapshot)
         )
@@ -368,5 +369,46 @@ class JournalApiTest {
         for (path in listOf("verify", "advance"))
             mvc.perform(post("/v1/journal/installation/one/checkpoint/$path").header("Authorization", "Bearer $b")
                 .contentType("application/json").content(checkpoint)).andExpect(status().isBadRequest)
+    }
+
+    @Test fun checkpointReconcileAndSegmentHttpContract() {
+        val a = key(); val b = key()
+        mvc.perform(post("/v1/journal").header("Authorization", "Bearer $a").contentType("application/json").content(body))
+            .andExpect(status().isOk)
+        val checkpoint = mvc.perform(get("/v1/journal/installation/one/checkpoint").header("Authorization", "Bearer $a"))
+            .andExpect(status().isOk).andReturn().response.contentAsString
+        val plain = """{"resourceType":"installation","resources":[]}"""
+        for (endpoint in listOf("/v1/journal/reconcile", "/v1/journal/reconcile/report")) {
+            // Without checkpoints the response has no verification field (unchanged contract).
+            mvc.perform(post(endpoint).header("Authorization", "Bearer $a").contentType("application/json").content(plain))
+                .andExpect(status().isOk).andExpect(jsonPath("$.verification").doesNotExist())
+            mvc.perform(post(endpoint).header("Authorization", "Bearer $a").contentType("application/json")
+                .content(plain.dropLast(1) + ""","checkpoints":[$checkpoint]}""")).andExpect(status().isOk)
+                .andExpect(jsonPath("$.verification.basis").value("CHECKPOINT_VERIFICATION"))
+                .andExpect(jsonPath("$.verification.rowsVerified").value(1))
+                .andExpect(jsonPath("$.verification.resources[0].basis").value("CHECKPOINT_VERIFICATION"))
+                .andExpect(jsonPath("$.verification.statement").exists())
+            // A checkpoint that does not match fails closed with a fixed reason.
+            mvc.perform(post(endpoint).header("Authorization", "Bearer $a").contentType("application/json")
+                .content(plain.dropLast(1) + ""","checkpoints":[${checkpoint.replace(Regex("\"digest\":\"[0-9a-f]+\""), "\"digest\":\"${"0".repeat(64)}\"")}]}"""))
+                .andExpect(status().isConflict).andExpect(jsonPath("$.code").value("JOURNAL_UNVERIFIED"))
+                .andExpect(jsonPath("$.reason").value("CHECKPOINT_MISMATCH"))
+            // Another project's checkpoint is invalid input.
+            mvc.perform(post(endpoint).header("Authorization", "Bearer $b").contentType("application/json")
+                .content(plain.dropLast(1) + ""","checkpoints":[$checkpoint]}""")).andExpect(status().isBadRequest)
+        }
+        mvc.perform(post("/v1/journal/installation/one/checkpoint/segment").header("Authorization", "Bearer $a")
+            .contentType("application/json").content("{}")).andExpect(status().isOk)
+            .andExpect(jsonPath("$.status").value("VALID_SEGMENT")).andExpect(jsonPath("$.basis").value("SEGMENTED_VERIFICATION"))
+            .andExpect(jsonPath("$.complete").value(true)).andExpect(jsonPath("$.targetVersion").value(1))
+            .andExpect(jsonPath("$.candidate.version").value(1))
+        mvc.perform(post("/v1/journal/installation/one/checkpoint/segment").header("Authorization", "Bearer $a")
+            .contentType("application/json").content("""{"anchor":$checkpoint,"targetVersion":1}""")).andExpect(status().isOk)
+            .andExpect(jsonPath("$.status").value("VALID_SEGMENT")).andExpect(jsonPath("$.verifiedFromVersion").value(1))
+        mvc.perform(post("/v1/journal/installation/one/checkpoint/segment").header("Authorization", "Bearer $b")
+            .contentType("application/json").content("""{"anchor":$checkpoint}""")).andExpect(status().isBadRequest)
+        mvc.perform(post("/v1/journal/installation/one/checkpoint/segment").header("Authorization", "Bearer $b")
+            .contentType("application/json").content("{}")).andExpect(status().isOk)
+            .andExpect(jsonPath("$.status").value("MISSING_RESOURCE")).andExpect(jsonPath("$.candidate").doesNotExist())
     }
 }

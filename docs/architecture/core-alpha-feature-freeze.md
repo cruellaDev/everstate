@@ -58,7 +58,7 @@ These classifications use only evidence already recorded in `TECHNICAL_DEBT.md`.
 | TD-21 remainder | Several projects together can still fill one instance's global permits. Limits are per instance; no distributed quota (not approved). The receipt deadline is bounded at deadline + idle timeout, not a hard wall clock |
 | TD-22 low-severity hardening (SEC-003..008) | Each item needs its own fix or decision. Its row states it is not alpha-blocking individually |
 | TD-23 integrity-format robustness | Required before any **public format-stability claim** (alpha-release-gates: freeze the format only after cross-language vectors). Not required to freeze features |
-| TD-24 first checkpoint beyond 10,000 versions | Suffix verification needs an existing trusted checkpoint. Operators must export and retain one before 10,000 versions. The genesis-anchored chunked proposal awaits a decision |
+| TD-24 first checkpoint beyond 10,000 versions | Implemented on 2026-12-17 as `checkpoint/segment`. A first candidate past 10,000 versions comes only from segmented verification, which is multi-snapshot and weaker than `export`. Exporting and retaining a checkpoint before 10,000 versions remains the recommended rule (checkpoints.md) |
 | TD-25 Gradle 9 | Not approved; Gradle 8.14.8 receives critical and security fixes until Gradle 10 |
 
 ## 3. API and data compatibility guarantees (alpha)
@@ -87,8 +87,8 @@ Supported versions follow `runtime-support.md`: Java 21, PostgreSQL 17, Spring B
 - **Per instance:** 16 global and 4 per-project concurrent synchronous `/v1` requests (configurable, with 1 ≤ project ≤ global). DB pool 10. Append lock timeout 5 s; transaction timeout 30 s. Body receipt deadline 30 s plus up to the 60 s idle timeout. Body limit 2 MiB, with a normalized payload budget.
 - **Verification:**
   - 10,000 rows per request.
-  - A resource past 10,000 versions has no full verification or export. It needs rolling checkpoints kept externally.
-  - Reconcile re-verifies every head of the type from version 1 and stops at 10,000 versions **summed over all resources of the type** (for example 1,000 resources with 11 versions each), even when every resource is far below 10,000. Checkpoints do not raise this limit.
+  - A resource past 10,000 versions has no full verification or export. It needs rolling checkpoints kept externally, or segmented verification from genesis (multi-snapshot basis) for a first candidate.
+  - Reconcile re-verifies every head of the type from version 1 and stops at 10,000 versions **summed over all resources of the type** (for example 1,000 resources with 11 versions each), even when every resource is far below 10,000. Without checkpoints this stays the limit. Since 2026-12-17, caller checkpoints reduce the count to the rows re-hashed from each checkpoint (TD-24). Verification also stops at a time budget 5 s before the 30 s timeout (`VERIFICATION_LIMIT_EXCEEDED`, `reason: TIME_BUDGET`).
   - Appends are never refused.
 - **Admission and protection:** no rate limiting beyond the optional NGINX per-IP limits. NGINX is optional. No distributed quota and no SDK auto-retry.
 
@@ -154,7 +154,7 @@ An Alpha release additionally requires owner release approval (`alpha-release-ga
 | TD-10 security boundary | **Release-required, open** | No Security Review has executed: Codex Security Review is unavailable on the current plan, and no new paid workspace is approved. The tool-neutral policy was approved 2026-12-11 (`docs/security/security-review-policy-proposal.md`); no Security-focused Review has been executed |
 | TD-07 independent review and owner approval | **Production-required, open** (Alpha-required until 2026-12-12) | Only agent reviews exist. The audit plan (#85) defines the scope; no contract or access is granted |
 | TD-21 admission/ingress | **Documented limit** | Per-project share, body-receipt deadline and timeouts are fixed. Several projects together can still fill one instance's global permits |
-| TD-24 initial checkpoint | **Deferrable, documented limit** (#84) | The existing API cannot produce a trusted first checkpoint past 10,000 versions. Rule: export a checkpoint before 10,000 versions. Becomes release-required only if the owner expects importing longer histories |
+| TD-24 initial checkpoint | **Deferrable, documented limit** (#84) | The existing API cannot produce a trusted first checkpoint past 10,000 versions. Rule: export a checkpoint before 10,000 versions. Becomes release-required only if the owner expects importing longer histories. 2026-12-17: segmented verification (TD-24) now provides a weaker, multi-snapshot path; the early-export rule stays |
 | TD-25 runtime/security releases | **Resolved for pgjdbc/SDK Jackson/Tomcat 11.0.30; residual open** | 2026-12-10: SDK Jackson 2.21.9 (#88), pgjdbc 42.7.15. Tomcat 11.0.30 (#89, fixes CVE-2026-133325): held 2026-12-10 for the SBOM-coverage failure; the 2026-12-11 Trivy Java DB indexes the 11.0.30 JARs and coverage passes on 5a413b8 (hosted, 2026-12-12; the rebased head needs its own run). Still open with no upstream fix: Tomcat CVE-2026-95517 (code absent from the JAR), pgjdbc GHSA-hcjv-f5jh-r55v (Low), and Jackson items listed only for unreleased 2.21.10/3.1.10. Spring: 0 of 458 official advisories affect our versions (#91) |
 
 Blockers stay open until their exit conditions are met with evidence. No item is closed, and no risk is accepted, without the owner.

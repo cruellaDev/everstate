@@ -70,15 +70,23 @@ class JournalApi(private val journal: Journal, private val jdbc: JdbcTemplate,
                           @RequestBody checkpoint: Checkpoint): CheckpointAdvance =
         checkpoints.advance(project(authenticatedProject), type, id, checkpoint)
 
+    @PostMapping("/{type}/{id}/checkpoint/segment")
+    fun segmentCheckpoint(@RequestAttribute("everstate.authenticatedProject", required = false) authenticatedProject: UUID?,
+                          @PathVariable type: String, @PathVariable id: String,
+                          @RequestBody request: SegmentRequest): CheckpointSegment =
+        checkpoints.segment(project(authenticatedProject), type, id, request)
+
     @PostMapping("/reconcile")
     fun preview(@RequestAttribute("everstate.authenticatedProject", required = false) authenticatedProject: UUID?,
                 @RequestBody request: PreviewRequest): ReconciliationReport =
-        reconciliation.compare(project(authenticatedProject), request.resourceType, request.resources, request.snapshotContext)
+        reconciliation.compare(project(authenticatedProject), request.resourceType, request.resources, request.snapshotContext,
+            request.checkpoints)
 
     @PostMapping("/reconcile/report")
     fun report(@RequestAttribute("everstate.authenticatedProject", required = false) authenticatedProject: UUID?,
                @RequestBody request: PreviewRequest): org.springframework.http.ResponseEntity<RecoveryReport> {
-        val result = reconciliation.compare(project(authenticatedProject), request.resourceType, request.resources, request.snapshotContext)
+        val result = reconciliation.compare(project(authenticatedProject), request.resourceType, request.resources,
+            request.snapshotContext, request.checkpoints)
         return org.springframework.http.ResponseEntity.ok()
             .header("Content-Disposition", "attachment; filename=everstate-recovery-report.json")
             .header("Cache-Control", "no-store")
@@ -90,5 +98,6 @@ class JournalApi(private val journal: Journal, private val jdbc: JdbcTemplate,
 data class HistoryEntry(val id: UUID, val version: Long, val operation: String,
                         val payload: JsonNode, val recordedAt: String)
 
+/** [checkpoints]: optional caller-held checkpoints (one per resource) for checkpoint verification; null keeps full verification. */
 data class PreviewRequest(val resourceType: String, val resources: List<SnapshotResource>,
-                          val snapshotContext: SnapshotContext = SnapshotContext())
+                          val snapshotContext: SnapshotContext = SnapshotContext(), val checkpoints: List<Checkpoint>? = null)

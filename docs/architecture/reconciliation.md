@@ -8,7 +8,27 @@ The journal is not necessarily authoritative: absent writes and unknown outcomes
 Before real recovery, the caller must establish completeness and coordinate snapshot capture and journal comparison.
 Prototype limit: 1000 resources per side. No silent truncation. Snapshot payload numbers use the journal's stored-number bound (≤1000 expanded digits); larger values return 400 since 2026-12-08 ([API behavior change](api-errors.md#api-behavior-change-2026-12-08-sec-001-owner-approved)).
 
-Alpha verification capacity (documented 2026-12-08; enforced in `Reconciliation.kt`/`Integrity.kt`): reconciliation re-verifies every head and allows at most 10,000 journal versions in total across all resources of the type, and integrity/checkpoint verification allows at most 10,000 versions per resource. Appends are not refused beyond these limits, so a type that exceeds them returns `VERIFICATION_LIMIT_EXCEEDED` (409) for reconcile/report, permanently under append-only history. This is an alpha capacity limit, not a guarantee; incremental verification from a trusted verified prefix is the future direction (TD-24).
+Alpha verification capacity (documented 2026-12-08; enforced in `Reconciliation.kt`/`Integrity.kt`): reconciliation re-verifies every head and allows at most 10,000 journal versions in total across all resources of the type, and integrity/checkpoint verification allows at most 10,000 versions per resource. Appends are not refused beyond these limits, so a type that exceeds them returns `VERIFICATION_LIMIT_EXCEEDED` (409) for reconcile/report. This is an alpha capacity limit, not a guarantee.
+
+Checkpoint-aware reconcile (TD-24, 2026-12-17):
+- **Request:** optional `checkpoints`, at most one caller-held checkpoint per resource. Each must belong to the request's project and type, use schema 1, have version ≥ 1 and a 64-hex digest. Duplicates, foreign or malformed checkpoints and more than 1000 are `400`.
+- **Verification:** a head with a checkpoint is verified from the checkpoint version (`checkpoint/verify` rules: the anchor row and every later row are re-hashed). A head without one is verified from version 1, as before.
+- **Budget:** the 10,000-row budget counts the rows actually re-hashed, anchor rows included, summed over the type.
+- **Fail-closed:** any of the following blocks the whole reconcile with `409 JOURNAL_UNVERIFIED` and a problem `reason`:
+  - a checkpoint that does not match the stored chain (`CHECKPOINT_MISMATCH`);
+  - a checkpoint newer than the head (`ROLLBACK`);
+  - a checkpoint for a resource that has no journal head (`MISSING_RESOURCE`);
+  - a failed suffix (`INVALID`).
+  The reason does not name the resource; use `checkpoint/verify` per resource to locate it.
+- **Response:** only when `checkpoints` is present (an empty list included), the response and the report carry `verification`:
+  - `basis`: `FULL_VERIFICATION`, `CHECKPOINT_VERIFICATION` or `MIXED`;
+  - `rowsVerified`;
+  - per-resource `basis` and verified range;
+  - a fixed `statement`.
+
+  A `MIXED` or `CHECKPOINT_VERIFICATION` result is not full verification. Rows before a checkpoint are not re-hashed, and a suffix rewritten consistently after a checkpoint is not detected: the checkpoint commits only to its own version. Caller checkpoints are external trust inputs; the server does not vouch for them. Requests without `checkpoints` keep their responses unchanged.
+- **Time budget:** verification stops 5 s before the 30 s transaction timeout. It then answers `409 VERIFICATION_LIMIT_EXCEEDED` with `reason: TIME_BUDGET` instead of running into the timeout (`503 DATABASE_UNAVAILABLE`). This is a contract change for slow requests that previously ended in 503. A 503 is still possible, for example when a single query or the database is slow.
+- **Resource limit:** the 1000-resource limit is unchanged.
 Payload comparison uses canonical encoding: numeric equivalents compare equal, exact decimals remain distinct, and array order and JSON types matter.
 
 ## Snapshot context contract (report schema 2)

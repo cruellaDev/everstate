@@ -6,6 +6,7 @@ import tools.jackson.core.JsonToken
 import tools.jackson.databind.DeserializationContext
 import tools.jackson.databind.annotation.JsonDeserialize
 import tools.jackson.databind.deser.std.StdScalarDeserializer
+import com.fasterxml.jackson.annotation.JsonInclude
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.jdbc.core.PreparedStatementCreator
 import org.springframework.jdbc.core.RowCallbackHandler
@@ -39,8 +40,23 @@ data class SnapshotContext(val completeness: SnapshotCompleteness = SnapshotComp
     fun supportsAbsence() = completeness == SnapshotCompleteness.COMPLETE &&
         consistency != SnapshotConsistency.UNKNOWN
 }
+/** How one journal head was verified: FULL_VERIFICATION from version 1, or CHECKPOINT_VERIFICATION from a caller checkpoint. */
+data class ResourceVerification(val resourceId: String, val basis: String, val verifiedFromVersion: Long, val verifiedToVersion: Long)
+
+/**
+ * Present only when the request carried `checkpoints`. basis: FULL_VERIFICATION when every head was verified from
+ * version 1, CHECKPOINT_VERIFICATION when every head was verified from a caller checkpoint, otherwise MIXED. All of it in
+ * this request's one snapshot. A checkpoint-verified head does not re-hash rows before its checkpoint.
+ */
+data class VerificationCoverage(val basis: String, val rowsVerified: Long, val resources: List<ResourceVerification>) {
+    val statement: String get() = "Checkpoint verification re-hashes only rows from the caller's checkpoint to the head; " +
+        "earlier rows rely on that checkpoint, which the caller must keep outside the journal database. " +
+        "The server does not vouch for caller checkpoints."
+}
+
 data class ReconciliationReport(val differences: List<Difference>, val compared: Int,
-                                val snapshotContext: SnapshotContext = SnapshotContext()) {
+                                val snapshotContext: SnapshotContext = SnapshotContext(),
+                                @get:JsonInclude(JsonInclude.Include.NON_NULL) val verification: VerificationCoverage? = null) {
     val snapshotAssessment: String get() = if (snapshotContext.supportsAbsence()) "CALLER_ASSERTED" else "INCONCLUSIVE"
     val snapshotWarning: String get() = "Snapshot completeness and coordination are caller assertions, not server-verified. " +
         "Watermarks are opaque evidence references; journal comparison uses current heads, not historical watermark state. " +
@@ -49,10 +65,12 @@ data class ReconciliationReport(val differences: List<Difference>, val compared:
 }
 
 @Service
-class Reconciliation(private val jdbc: JdbcTemplate, private val integrity: Integrity) {
+class Reconciliation(private val jdbc: JdbcTemplate, private val integrity: Integrity,
+                     private val checkpointService: Checkpoints) {
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ, timeout = 30)
     fun compare(project: UUID, type: String, snapshot: List<SnapshotResource>,
-                context: SnapshotContext = SnapshotContext()): ReconciliationReport {
+                context: SnapshotContext = SnapshotContext(), checkpoints: List<Checkpoint>? = null): ReconciliationReport {
+        val deadline = Integrity.deadline()
         context.validate()
         requireInput(type.isNotBlank() && type.length <= 256 && snapshot.size <= 1000)
         JournalInput.text(type)
@@ -67,18 +85,46 @@ class Reconciliation(private val jdbc: JdbcTemplate, private val integrity: Inte
             WHERE project_id = ? AND resource_type = ? ORDER BY resource_id LIMIT 1001""",
             { rs, _ -> rs.getString("resource_id") to rs.getLong("version") }, project, type)
         requireInput(heads.size <= 1000) { "Journal exceeds prototype comparison limit" }
-        // Bound total verification work, not only each resource.
-        var budget = 10000L
+        // Caller checkpoints are external trust inputs, bound to this project, type and one head each (ADR 0003).
+        requireInput((checkpoints?.size ?: 0) <= 1000)
+        checkpoints?.forEach {
+            requireInput(it.resourceId.isNotBlank() && it.resourceId.length <= 256)
+            JournalInput.text(it.resourceId)
+            checkpointService.validate(project, type, it.resourceId, it)
+        }
+        val anchors = checkpoints?.associateBy { it.resourceId } ?: emptyMap()
+        requireInput(anchors.size == (checkpoints?.size ?: 0)) { "Duplicate checkpoint resource" }
+        val headIds = heads.mapTo(HashSet()) { it.first }
+        if (anchors.keys.any { it !in headIds })
+            throw JournalConflict("Recovery blocked: checkpoint resource missing", reason = "MISSING_RESOURCE")
+        // Bound total verification work, not only each resource: rows actually re-hashed, the anchor row included.
+        var budget = Integrity.BUDGET
+        val coverage = ArrayList<ResourceVerification>()
         for ((id, version) in heads) {
             if (version <= 0) throw JournalConflict("Recovery blocked: journal head invalid")
-            if (version > budget)
+            val anchor = anchors[id]
+            if (anchor != null && anchor.version > version)
+                throw JournalConflict("Recovery blocked: checkpoint rollback", reason = "ROLLBACK")
+            val cost = if (anchor == null) version else version - anchor.version + 1
+            if (cost > budget)
                 throw JournalConflict("Recovery blocked: journal verification budget", ApiError.VERIFICATION_LIMIT_EXCEEDED)
-            budget -= version
-            val result = integrity.verify(project, type, id)
-            if (result.status == "LIMIT_EXCEEDED")
-                throw JournalConflict("Recovery blocked: journal verification budget", ApiError.VERIFICATION_LIMIT_EXCEEDED)
-            if (result.status != "VALID")
-                throw JournalConflict("Recovery blocked: journal integrity not verified")
+            budget -= cost
+            if (anchor == null) {
+                val result = integrity.verify(project, type, id, deadline)
+                if (result.status == "LIMIT_EXCEEDED") throw JournalConflict("Recovery blocked: journal verification budget",
+                    ApiError.VERIFICATION_LIMIT_EXCEEDED, result.reason)
+                if (result.status != "VALID")
+                    throw JournalConflict("Recovery blocked: journal integrity not verified")
+                coverage += ResourceVerification(id, "FULL_VERIFICATION", 1, version)
+            } else {
+                val result = checkpointService.verifySince(project, type, id, anchor, deadline)
+                when (result.status) {
+                    "VALID_SINCE_CHECKPOINT" -> coverage += ResourceVerification(id, "CHECKPOINT_VERIFICATION", anchor.version, version)
+                    "LIMIT_EXCEEDED" -> throw JournalConflict("Recovery blocked: journal verification budget",
+                        ApiError.VERIFICATION_LIMIT_EXCEEDED, result.reason)
+                    else -> throw JournalConflict("Recovery blocked: checkpoint verification", reason = result.status)
+                }
+            }
         }
         // Stream head rows in the same snapshot: each payload is parsed only when the comparison needs it, and only the
         // differences are kept, so heap use no longer grows with the sum of the head payloads (up to 1000 x 256 KiB).
@@ -98,6 +144,8 @@ class Reconciliation(private val jdbc: JdbcTemplate, private val integrity: Inte
             }
         }, RowCallbackHandler { rs ->
             requireInput(++rows <= 1000) { "Journal exceeds prototype comparison limit" }
+            if (Integrity.expired(deadline)) throw JournalConflict("Recovery blocked: journal verification budget",
+                ApiError.VERIFICATION_LIMIT_EXCEEDED, "TIME_BUDGET")
             val id = rs.getString("resource_id")
             val version = rs.getLong("version")
             val operation = rs.getString("operation")
@@ -120,6 +168,11 @@ class Reconciliation(private val jdbc: JdbcTemplate, private val integrity: Inte
             .forEach { differences += Difference(it.resourceId, "UNTRACKED", it.version, null, null) }
         differences.sortBy { it.resourceId }
         val compared = observed.size + recordedIds.count { it !in observed }
-        return ReconciliationReport(differences, compared, context)
+        val verification = checkpoints?.let {
+            val bases = coverage.mapTo(HashSet()) { c -> c.basis }
+            VerificationCoverage(if (bases.size > 1) "MIXED" else bases.singleOrNull() ?: "FULL_VERIFICATION",
+                Integrity.BUDGET - budget, coverage)
+        }
+        return ReconciliationReport(differences, compared, context, verification)
     }
 }

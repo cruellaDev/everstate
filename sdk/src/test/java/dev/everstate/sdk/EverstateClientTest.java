@@ -295,4 +295,158 @@ class EverstateClientTest {
             assertTrue(Duration.ofNanos(System.nanoTime() - started).compareTo(Duration.ofSeconds(1)) < 0);
         }
     }
+    @Test void checkpointAwareReconcileSegmentAndReasons() throws Exception {
+        var checkpoint = new Models.Checkpoint(1, UUID.randomUUID(), "installation", "one", 3, "a".repeat(64));
+        var context = Models.SnapshotContext.unknown();
+        response = "{\"differences\":[],\"compared\":0,\"snapshotContext\":{\"completeness\":\"UNKNOWN\",\"consistency\":\"UNKNOWN\",\"watermark\":null}," +
+            "\"snapshotAssessment\":\"INCONCLUSIVE\",\"snapshotWarning\":\"w\"}";
+        try (var client = EverstateClient.builder(uri(), key).build()) {
+            // Without checkpoints the request body is unchanged and the report has no verification.
+            assertNull(client.preview(new Models.PreviewRequest("installation", java.util.List.of(), context)).verification());
+            assertFalse(requests.getLast().contains("checkpoints"));
+            response = response.substring(0, response.length() - 1) + (",\"verification\":{\"basis\":\"MIXED\",\"rowsVerified\":5," +
+                "\"resources\":[{\"resourceId\":\"one\",\"basis\":\"CHECKPOINT_VERIFICATION\",\"verifiedFromVersion\":3,\"verifiedToVersion\":4}," +
+                "{\"resourceId\":\"two\",\"basis\":\"FULL_VERIFICATION\",\"verifiedFromVersion\":1,\"verifiedToVersion\":3}],\"statement\":\"s\"}}");
+            var report = client.preview(new Models.PreviewRequest("installation", java.util.List.of(), context, java.util.List.of(checkpoint)));
+            assertTrue(requests.getLast().contains("\"checkpoints\":[{"));
+            assertEquals("MIXED", report.verification().basis());
+            assertEquals(3, report.verification().resources().getFirst().verifiedFromVersion());
+
+            response = "{\"status\":\"VALID_SINCE_CHECKPOINT\",\"checkpointVersion\":3,\"headVersion\":4,\"verifiedFromVersion\":3,\"verifiedToVersion\":4}";
+            assertEquals(4L, client.verifyCheckpoint(checkpoint).verifiedToVersion());
+            assertTrue(requests.getLast().startsWith("/v1/journal/installation/one/checkpoint/verify {"));
+            response = "{\"verification\":" + response + ",\"candidate\":" + checkpointJson(checkpoint.projectId(), "one", 4) + "}";
+            assertEquals(4, client.advanceCheckpoint(checkpoint).candidate().version());
+            assertTrue(requests.getLast().startsWith("/v1/journal/installation/one/checkpoint/advance {"));
+
+            response = segment(0, 1, 3, false, "\"TIME_BUDGET\"", checkpointJson(checkpoint.projectId(), "one", 3));
+            var step = client.segmentCheckpoint("installation", "one", Models.SegmentRequest.genesis());
+            assertEquals("/v1/journal/installation/one/checkpoint/segment {}", requests.getLast());
+            assertEquals(new Models.SegmentRequest(checkpoint, 9L), step.next());
+            response = segment(3, 3, 9, true, "null", checkpointJson(checkpoint.projectId(), "one", 9));
+            var done = client.segmentCheckpoint("installation", "one", step.next());
+            assertTrue(requests.getLast().contains("\"targetVersion\":9") && requests.getLast().contains("\"anchor\":{"));
+            assertThrows(IllegalStateException.class, done::next);
+
+            status = 409;
+            response = "{\"code\":\"VERIFICATION_LIMIT_EXCEEDED\",\"reason\":\"TIME_BUDGET\"}";
+            var failure = assertThrows(SdkException.class, () -> client.preview(new Models.PreviewRequest("installation", java.util.List.of(), context)));
+            assertEquals(SdkException.Category.VERIFICATION_LIMIT_EXCEEDED, failure.category());
+            assertEquals("TIME_BUDGET", failure.reason());
+        }
+    }
+    private static String checkpointJson(UUID project, String id, long version) {
+        return "{\"schemaVersion\":1,\"projectId\":\"" + project + "\",\"resourceType\":\"installation\",\"resourceId\":\"" + id +
+            "\",\"version\":" + version + ",\"digest\":\"" + "a".repeat(64) + "\"}";
+    }
+    private static String segment(long anchor, long from, long to, boolean complete, String stopReason, String candidate) {
+        return "{\"status\":\"VALID_SEGMENT\",\"basis\":\"SEGMENTED_VERIFICATION\",\"anchorVersion\":" + anchor +
+            ",\"targetVersion\":9,\"headVersion\":9,\"verifiedFromVersion\":" + from + ",\"verifiedToVersion\":" + to +
+            ",\"complete\":" + complete + ",\"stopReason\":" + stopReason + ",\"candidate\":" + candidate + "}";
+    }
+    /** Responses that do not answer the request, or contradict themselves, are INVALID_RESPONSE, never success. */
+    @Test void checkpointResponsesFailClosed() throws Exception {
+        var project = UUID.randomUUID();
+        var anchor = new Models.Checkpoint(1, project, "installation", "one", 3, "a".repeat(64));
+        var resume = new Models.SegmentRequest(anchor, 9L);
+        var good = checkpointJson(project, "one", 9);
+        var segments = new java.util.LinkedHashMap<String, String>();
+        segments.put("target missing", segment(3, 3, 9, true, "null", good).replace("\"targetVersion\":9", "\"targetVersion\":null"));
+        segments.put("range missing", segment(3, 3, 9, true, "null", good).replace("\"verifiedToVersion\":9,", ""));
+        segments.put("candidate missing", segment(3, 3, 9, true, "null", "null"));
+        segments.put("candidate not at verified end", segment(3, 3, 9, true, "null", checkpointJson(project, "one", 8)));
+        segments.put("complete before target", segment(3, 3, 8, true, "null", checkpointJson(project, "one", 8)));
+        segments.put("target reached but incomplete", segment(3, 3, 9, false, "\"ROW_BUDGET\"", good));
+        segments.put("incomplete without stop reason", segment(3, 3, 8, false, "null", checkpointJson(project, "one", 8)));
+        segments.put("no progress past the anchor", segment(3, 3, 3, false, "\"TIME_BUDGET\"", checkpointJson(project, "one", 3)));
+        segments.put("range does not start at the anchor", segment(3, 4, 9, true, "null", good));
+        segments.put("other anchor", segment(2, 2, 9, true, "null", good));
+        segments.put("target changed", segment(3, 3, 9, true, "null", good).replace("\"targetVersion\":9", "\"targetVersion\":8")
+            .replace("\"verifiedToVersion\":9", "\"verifiedToVersion\":8").replace("\"version\":9", "\"version\":8"));
+        segments.put("other resource", segment(3, 3, 9, true, "null", checkpointJson(project, "two", 9)));
+        segments.put("other project", segment(3, 3, 9, true, "null", checkpointJson(UUID.randomUUID(), "one", 9)));
+        segments.put("other basis", segment(3, 3, 9, true, "null", good).replace("SEGMENTED_VERIFICATION", "FULL_VERIFICATION"));
+        segments.put("candidate on failure", "{\"status\":\"INVALID\",\"basis\":\"SEGMENTED_VERIFICATION\",\"anchorVersion\":3,\"complete\":false,\"candidate\":" + good + "}");
+        segments.put("candidate on unknown status", "{\"status\":\"FUTURE\",\"basis\":\"SEGMENTED_VERIFICATION\",\"anchorVersion\":3,\"complete\":false,\"candidate\":" + good + "}");
+        segments.put("complete on unknown status", "{\"status\":\"FUTURE\",\"basis\":\"SEGMENTED_VERIFICATION\",\"anchorVersion\":3,\"complete\":true}");
+        var verify = "{\"status\":\"VALID_SINCE_CHECKPOINT\",\"checkpointVersion\":3,\"headVersion\":9,\"verifiedFromVersion\":3,\"verifiedToVersion\":9}";
+        var advances = new java.util.LinkedHashMap<String, String>();
+        advances.put("valid without candidate", "{\"verification\":" + verify + ",\"candidate\":null}");
+        advances.put("candidate behind head", "{\"verification\":" + verify + ",\"candidate\":" + checkpointJson(project, "one", 8) + "}");
+        advances.put("candidate on failure", "{\"verification\":{\"status\":\"INVALID\",\"checkpointVersion\":3},\"candidate\":" + good + "}");
+        advances.put("other resource", "{\"verification\":" + verify + ",\"candidate\":" + checkpointJson(project, "two", 9) + "}");
+        advances.put("other checkpoint", "{\"verification\":" + verify.replace("\"checkpointVersion\":3", "\"checkpointVersion\":2")
+            .replace("\"verifiedFromVersion\":3", "\"verifiedFromVersion\":2") + ",\"candidate\":" + good + "}");
+        advances.put("range not from checkpoint", "{\"verification\":" + verify.replace("\"verifiedFromVersion\":3", "\"verifiedFromVersion\":1") +
+            ",\"candidate\":" + good + "}");
+        var context = Models.SnapshotContext.unknown();
+        var withCheckpoint = new Models.PreviewRequest("installation", java.util.List.of(), context, java.util.List.of(anchor));
+        var report = "{\"differences\":[],\"compared\":0,\"snapshotContext\":{\"completeness\":\"UNKNOWN\",\"consistency\":\"UNKNOWN\"}," +
+            "\"snapshotAssessment\":\"INCONCLUSIVE\",\"snapshotWarning\":\"w\"";
+        var coverage = ",\"verification\":{\"rowsVerified\":7,\"statement\":\"s\",\"basis\":";
+        var reports = new java.util.LinkedHashMap<String, String>();
+        reports.put("verification missing", report + "}");
+        reports.put("checkpoint resource missing", report + coverage + "\"FULL_VERIFICATION\",\"resources\":[]}}");
+        reports.put("checkpoint resource fully verified", report + coverage + "\"FULL_VERIFICATION\",\"resources\":[{\"resourceId\":\"one\"," +
+            "\"basis\":\"FULL_VERIFICATION\",\"verifiedFromVersion\":1,\"verifiedToVersion\":9}]}}");
+        reports.put("other start", report + coverage + "\"CHECKPOINT_VERIFICATION\",\"resources\":[{\"resourceId\":\"one\"," +
+            "\"basis\":\"CHECKPOINT_VERIFICATION\",\"verifiedFromVersion\":4,\"verifiedToVersion\":9}]}}");
+        reports.put("mixed reported as one basis", report + coverage + "\"CHECKPOINT_VERIFICATION\",\"resources\":[{\"resourceId\":\"one\"," +
+            "\"basis\":\"CHECKPOINT_VERIFICATION\",\"verifiedFromVersion\":3,\"verifiedToVersion\":9},{\"resourceId\":\"two\"," +
+            "\"basis\":\"FULL_VERIFICATION\",\"verifiedFromVersion\":1,\"verifiedToVersion\":2}]}}");
+        try (var client = EverstateClient.builder(uri(), key).build()) {
+            for (var invalid : segments.entrySet()) {
+                response = invalid.getValue();
+                var failure = assertThrows(SdkException.class, () -> client.segmentCheckpoint("installation", "one", resume), invalid.getKey());
+                assertEquals(SdkException.Category.INVALID_RESPONSE, failure.category(), invalid.getKey());
+            }
+            for (var invalid : advances.entrySet()) {
+                response = invalid.getValue();
+                var failure = assertThrows(SdkException.class, () -> client.advanceCheckpoint(anchor), invalid.getKey());
+                assertEquals(SdkException.Category.INVALID_RESPONSE, failure.category(), invalid.getKey());
+            }
+            for (var invalid : reports.entrySet()) {
+                response = invalid.getValue();
+                for (var call : java.util.List.<org.junit.jupiter.api.function.Executable>of(
+                    () -> client.preview(withCheckpoint), () -> client.report(withCheckpoint)))
+                    assertEquals(SdkException.Category.INVALID_RESPONSE, assertThrows(SdkException.class, call, invalid.getKey()).category());
+            }
+            response = verify.replace("\"checkpointVersion\":3", "\"checkpointVersion\":2").replace("\"verifiedFromVersion\":3", "\"verifiedFromVersion\":2");
+            assertEquals(SdkException.Category.INVALID_RESPONSE,
+                assertThrows(SdkException.class, () -> client.verifyCheckpoint(anchor)).category());
+            // A known failure and an unknown future status are returned as data, never as a step to continue.
+            for (var status : new String[]{"INVALID", "LIMIT_EXCEEDED", "FUTURE"}) {
+                response = "{\"status\":\"" + status + "\",\"basis\":\"SEGMENTED_VERIFICATION\",\"anchorVersion\":3,\"targetVersion\":9,\"complete\":false,\"future\":1}";
+                var result = client.segmentCheckpoint("installation", "one", resume);
+                assertEquals(status, result.status());
+                assertNull(result.candidate());
+                assertThrows(IllegalStateException.class, result::next);
+            }
+            // An anchor that already is the pinned target: its row is re-verified and the run is complete (no progress needed).
+            var atTarget = new Models.Checkpoint(1, project, "installation", "one", 9, "a".repeat(64));
+            response = segment(9, 9, 9, true, "null", good);
+            var finished = client.segmentCheckpoint("installation", "one", new Models.SegmentRequest(atTarget, 9L));
+            assertTrue(finished.complete());
+            assertEquals(9L, finished.candidate().version());
+            assertThrows(IllegalStateException.class, finished::next);
+            // The same range without completion is still no progress.
+            response = segment(9, 9, 9, false, "\"TIME_BUDGET\"", good);
+            assertEquals(SdkException.Category.INVALID_RESPONSE, assertThrows(SdkException.class,
+                () -> client.segmentCheckpoint("installation", "one", new Models.SegmentRequest(atTarget, 9L))).category());
+            // ...and a candidate at the anchor version must carry the anchor's digest.
+            response = segment(9, 9, 9, true, "null", good.replace("a".repeat(64), "b".repeat(64)));
+            assertEquals(SdkException.Category.INVALID_RESPONSE, assertThrows(SdkException.class,
+                () -> client.segmentCheckpoint("installation", "one", new Models.SegmentRequest(atTarget, 9L))).category());
+            // From genesis an empty range is never a completed segment.
+            response = "{\"status\":\"VALID_SEGMENT\",\"basis\":\"SEGMENTED_VERIFICATION\",\"anchorVersion\":0,\"targetVersion\":0," +
+                "\"headVersion\":0,\"verifiedFromVersion\":1,\"verifiedToVersion\":0,\"complete\":true,\"stopReason\":null,\"candidate\":" +
+                checkpointJson(project, "one", 0) + "}";
+            assertEquals(SdkException.Category.INVALID_RESPONSE, assertThrows(SdkException.class,
+                () -> client.segmentCheckpoint("installation", "one", Models.SegmentRequest.genesis())).category());
+            // The anchor must name the resource of the path, before anything is sent.
+            int sent = requests.size();
+            assertThrows(IllegalArgumentException.class, () -> client.segmentCheckpoint("installation", "two", resume));
+            assertEquals(sent, requests.size());
+        }
+    }
 }

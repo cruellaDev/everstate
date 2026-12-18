@@ -158,4 +158,75 @@ class ReconciliationHttpMemoryTest {
             "concurrent16=${concurrent.groupingBy { it.first.statusCode() }.eachCount()} " +
             "seconds=${concurrent.map { "%.1f".format(it.second) }}")
     }
+
+    /**
+     * TD-24 / TD-27 recovery (opt-in with EVERSTATE_RECONCILE_TIMEOUT): 300 resources x 20 versions of 260 x `1e999`
+     * (6,000 rows, which ended at the 30 s timeout before the time budget) and one resource of 5,000 such versions.
+     * Reports the time-budget result, 4 concurrent requests, the database-timeout path with the budget disabled, recovery
+     * through segmented verification and checkpoint-aware reconcile, and time-budget resume on one long history.
+     */
+    @Test
+    @EnabledIfEnvironmentVariable(named = "EVERSTATE_RECONCILE_TIMEOUT", matches = "true")
+    fun cpuBoundRecoveryOverHttp() {
+        val (project, token) = key()
+        val number = System.getenv("EVERSTATE_RECONCILE_NUMBER") ?: "1e999"
+        populate(project, token, 300, number, 260)
+        val node = mapper.readTree("""{"n":[${List(260) { number }.joinToString(",")}]}""")
+        for (v in 1L until 20L) for (i in 0 until 300) { val id = "r%04d".format(i)
+            journal.append(project, AppendRequest("memory", id, v, "k-$id-$v", "REGISTERED", node)) }
+        for (v in 0L until 5000L) journal.append(project, AppendRequest("long", "one", v, "k-long-$v", "REGISTERED", node))
+        fun timed(path: String, body: String): Pair<HttpResponse<String>, Double> {
+            val begin = System.nanoTime()
+            return post(path, token, body) to (System.nanoTime() - begin) / 1e9
+        }
+        val plain = """{"resourceType":"memory","resources":[]}"""
+        val work = Integrity.workNanos / 1e9
+        // 1. Without checkpoints: the time budget ends the request with a fixed reason instead of the transaction timeout.
+        val (limited, limitedSeconds) = timed("/v1/journal/reconcile", plain)
+        assertEquals(409, limited.statusCode(), limited.body())
+        assertEquals("TIME_BUDGET", mapper.readTree(limited.body())["reason"].asText())
+        val executor = Executors.newFixedThreadPool(4)
+        val concurrent = try {
+            executor.invokeAll(List(4) { Callable { timed("/v1/journal/reconcile", plain) } }).map { it.get() }
+        } finally { executor.shutdown() }
+        // 2. Budget disabled: the same request reaches the database timeout, a different, retryable outcome.
+        val saved = Integrity.workNanos
+        Integrity.workNanos = 60_000_000_000L
+        val (database, databaseSeconds) = try { timed("/v1/journal/reconcile", plain) } finally { Integrity.workNanos = saved }
+        assertEquals(503, database.statusCode())
+        assertEquals("DATABASE_UNAVAILABLE", mapper.readTree(database.body())["code"].asText())
+        // 3. Recovery: one segmented run per resource (each fits one step), then checkpoint-aware reconcile.
+        val segmentBegin = System.nanoTime()
+        val candidates = (0 until 300).map { i ->
+            val response = post("/v1/journal/memory/r%04d/checkpoint/segment".format(i), token, "{}")
+            assertEquals(200, response.statusCode(), response.body())
+            val json = mapper.readTree(response.body())
+            assertEquals("VALID_SEGMENT", json["status"].asText())
+            assertTrue(json["complete"].asBoolean())
+            json["candidate"].toString()
+        }
+        val segmentSeconds = (System.nanoTime() - segmentBegin) / 1e9
+        val (recovered, recoveredSeconds) = timed("/v1/journal/reconcile",
+            """{"resourceType":"memory","resources":[],"checkpoints":[${candidates.joinToString(",")}]}""")
+        assertEquals(200, recovered.statusCode(), recovered.body())
+        val coverage = mapper.readTree(recovered.body())["verification"]
+        assertEquals("CHECKPOINT_VERIFICATION", coverage["basis"].asText())
+        assertEquals(300, coverage["rowsVerified"].asInt())
+        // 4. One long history: steps stop on the time budget and resume from each candidate to the pinned target.
+        var request = "{}"
+        val steps = ArrayList<String>()
+        while (true) {
+            val (response, seconds) = timed("/v1/journal/long/one/checkpoint/segment", request)
+            assertEquals(200, response.statusCode(), response.body())
+            val json = mapper.readTree(response.body())
+            assertEquals("VALID_SEGMENT", json["status"].asText(), response.body())
+            steps += "${json["verifiedFromVersion"].asLong()}-${json["verifiedToVersion"].asLong()}/${json["stopReason"].asText("")}/${"%.1f".format(seconds)}s"
+            if (json["complete"].asBoolean()) break
+            request = """{"anchor":${json["candidate"]},"targetVersion":${json["targetVersion"].asLong()}}"""
+        }
+        println("RECONCILE_HTTP_RECOVERY rows=6000 workSeconds=$work limited=409/${"%.1f".format(limitedSeconds)}s " +
+            "concurrent4=${concurrent.map { "${it.first.statusCode()}/${mapper.readTree(it.first.body())["reason"]?.asText()}/${"%.1f".format(it.second)}s" }} " +
+            "budgetDisabled=${database.statusCode()}/${"%.1f".format(databaseSeconds)}s segments300=${"%.1f".format(segmentSeconds)}s " +
+            "recovered=${recovered.statusCode()}/${"%.1f".format(recoveredSeconds)}s longSteps=$steps")
+    }
 }

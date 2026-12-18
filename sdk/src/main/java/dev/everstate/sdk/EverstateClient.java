@@ -56,10 +56,22 @@ public final class EverstateClient implements AutoCloseable {
         return call("GET", resource(type, id) + "/integrity", null, new TypeReference<>() {}, false);
     }
     public Models.ReconciliationReport preview(Models.PreviewRequest request) {
-        return call("POST", "/v1/journal/reconcile", request, new TypeReference<>() {}, false);
+        return call("POST", "/v1/journal/reconcile", request, new TypeReference<Models.ReconciliationReport>() {}, false,
+            report -> covers(request, report.verification()));
     }
     public Models.RecoveryReport report(Models.PreviewRequest request) {
-        return call("POST", "/v1/journal/reconcile/report", request, new TypeReference<>() {}, false);
+        return call("POST", "/v1/journal/reconcile/report", request, new TypeReference<Models.RecoveryReport>() {}, false,
+            report -> covers(request, report.verification()));
+    }
+    /** A request with checkpoints must get coverage that starts each of those resources at its checkpoint. */
+    private static boolean covers(Models.PreviewRequest request, Models.VerificationCoverage coverage) {
+        if (request.checkpoints() == null) return true;
+        return coverage != null && request.checkpoints().stream().allMatch(coverage::coversFrom);
+    }
+    /** A returned candidate must name the requested resource, and the anchor's project when there is one. */
+    private static boolean forResource(Models.Checkpoint candidate, String type, String id, Models.Checkpoint anchor) {
+        return candidate == null || (candidate.resourceType().equals(type) && candidate.resourceId().equals(id) &&
+            (anchor == null || anchor.projectId().equals(candidate.projectId())));
     }
     public String downloadReport(Models.PreviewRequest request) {
         Models.RecoveryReport report = report(request);
@@ -72,6 +84,38 @@ public final class EverstateClient implements AutoCloseable {
     public Models.CheckpointComparison compareCheckpoint(Models.Checkpoint checkpoint) {
         return call("POST", resource(checkpoint.resourceType(), checkpoint.resourceId()) + "/checkpoint/compare",
             checkpoint, new TypeReference<>() {}, false);
+    }
+    /** Suffix verification from a checkpoint the caller keeps outside the journal database (ADR 0003). */
+    public Models.CheckpointVerification verifyCheckpoint(Models.Checkpoint checkpoint) {
+        return call("POST", resource(checkpoint.resourceType(), checkpoint.resourceId()) + "/checkpoint/verify",
+            checkpoint, new TypeReference<Models.CheckpointVerification>() {}, false,
+            result -> result.checkpointVersion() == checkpoint.version());
+    }
+    /** A candidate at the current head; it becomes trusted only once the caller stores it outside the journal database. */
+    public Models.CheckpointAdvance advanceCheckpoint(Models.Checkpoint checkpoint) {
+        return call("POST", resource(checkpoint.resourceType(), checkpoint.resourceId()) + "/checkpoint/advance",
+            checkpoint, new TypeReference<Models.CheckpointAdvance>() {}, false,
+            result -> result.verification().checkpointVersion() == checkpoint.version() &&
+                forResource(result.candidate(), checkpoint.resourceType(), checkpoint.resourceId(), checkpoint));
+    }
+    /**
+     * One step of segmented verification. Start with {@link Models.SegmentRequest#genesis()} or a kept checkpoint; while the
+     * result is not complete, store its candidate externally and call again with {@link Models.CheckpointSegment#next()}.
+     */
+    public Models.CheckpointSegment segmentCheckpoint(String type, String id, Models.SegmentRequest request) {
+        Objects.requireNonNull(request);
+        var anchor = request.anchor();
+        if (anchor != null && !(anchor.resourceType().equals(type) && anchor.resourceId().equals(id)))
+            throw new IllegalArgumentException("Anchor belongs to another resource");
+        // The response must answer this request: same anchor, the pinned target unchanged, a candidate for this resource.
+        return call("POST", resource(type, id) + "/checkpoint/segment", request, new TypeReference<Models.CheckpointSegment>() {}, false,
+            result -> "SEGMENTED_VERIFICATION".equals(result.basis()) &&
+                result.anchorVersion() == (anchor == null ? 0 : anchor.version()) &&
+                (request.targetVersion() == null || result.targetVersion() == null || request.targetVersion().equals(result.targetVersion())) &&
+                forResource(result.candidate(), type, id, anchor) &&
+                // A candidate at the anchor version is the anchor row re-verified: it must carry the anchor's digest.
+                (anchor == null || result.candidate() == null || result.candidate().version() != anchor.version() ||
+                    anchor.digest().equals(result.candidate().digest())));
     }
     private String resource(String type, String id) { return "/v1/journal/" + segment(type) + "/" + segment(id); }
     private static String segment(String value) {
@@ -96,6 +140,10 @@ public final class EverstateClient implements AutoCloseable {
         return encoded.toString();
     }
     private <Result> Result call(String method, String path, Object body, TypeReference<Result> resultType, boolean append) {
+        return call(method, path, body, resultType, append, result -> true);
+    }
+    private <Result> Result call(String method, String path, Object body, TypeReference<Result> resultType, boolean append,
+                                 java.util.function.Predicate<Result> answers) {
         HttpRequest request;
         try {
             byte[] bytes = body == null ? new byte[0] : mapper.writeValueAsBytes(body);
@@ -130,9 +178,11 @@ public final class EverstateClient implements AutoCloseable {
         String retryAfter = safe(response.headers().firstValue("Retry-After").orElse(null));
         if (status < 200 || status >= 300) {
             String code = null;
+            String reason = null;
             try {
                 JsonNode problem = mapper.readTree(response.body());
                 if (problem != null && problem.path("code").isTextual()) code = safe(problem.path("code").textValue());
+                if (problem != null && problem.path("reason").isTextual()) reason = safe(problem.path("reason").textValue());
             } catch (Exception ignored) { }
             SdkException.Category category = switch (code == null ? "" : code) {
                 case "VERSION_CONFLICT" -> SdkException.Category.VERSION_CONFLICT;
@@ -141,11 +191,12 @@ public final class EverstateClient implements AutoCloseable {
                 case "VERIFICATION_LIMIT_EXCEEDED" -> SdkException.Category.VERIFICATION_LIMIT_EXCEEDED;
                 default -> status >= 500 || status == 429 ? SdkException.Category.SERVICE_UNAVAILABLE : SdkException.Category.REQUEST_FAILED;
             };
-            throw failure(append && status >= 500, status, code, retryAfter, category);
+            if (append && status >= 500) throw failure(true, status, code, retryAfter, category);
+            throw new SdkException(category, status, code, retryAfter, reason);
         }
         try {
             Result result = mapper.readValue(response.body(), resultType);
-            if (result == null) throw new IllegalArgumentException();
+            if (result == null || !answers.test(result)) throw new IllegalArgumentException();
             return result;
         } catch (Exception invalid) {
             throw failure(append, status, null, retryAfter, SdkException.Category.INVALID_RESPONSE);

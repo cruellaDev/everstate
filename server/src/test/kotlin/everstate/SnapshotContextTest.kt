@@ -11,7 +11,7 @@ class SnapshotContextTest {
     @Test fun invalidWatermarkCombinationsFailBeforeDatabaseAccess() {
         val jdbc = mock(JdbcTemplate::class.java)
         val integrity = mock(Integrity::class.java)
-        val reconciliation = Reconciliation(jdbc, integrity)
+        val reconciliation = Reconciliation(jdbc, integrity, mock(Checkpoints::class.java))
         val invalid = listOf(
             SnapshotContext(consistency = SnapshotConsistency.WATERMARK),
             SnapshotContext(consistency = SnapshotConsistency.WATERMARK, watermark = " "),
@@ -34,7 +34,7 @@ class SnapshotContextTest {
         val jdbc = mock(JdbcTemplate::class.java)
         val integrity = mock(Integrity::class.java)
         val mapper = tools.jackson.databind.json.JsonMapper.builder().build()
-        val reconciliation = Reconciliation(jdbc, integrity)
+        val reconciliation = Reconciliation(jdbc, integrity, mock(Checkpoints::class.java))
         for (type in listOf("a\u0000b", "\uD800", "\uDC00")) {
             for (resources in listOf(emptyList(), listOf(SnapshotResource("one", 1, mapper.createObjectNode())))) {
                 assertThrows(IllegalArgumentException::class.java) {
