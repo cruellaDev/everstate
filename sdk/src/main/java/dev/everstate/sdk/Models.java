@@ -180,8 +180,8 @@ public final class Models {
                                     Long verifiedFromVersion, Long verifiedToVersion, boolean complete, String stopReason,
                                     Long failedVersion, String reason, Checkpoint candidate) {
         /**
-         * VALID_SEGMENT must carry its pinned target, a range that starts at the anchor row (1 from genesis), made progress past
-         * the anchor and ends at or before the target, a candidate at its end, and complete exactly when the target is reached.
+         * VALID_SEGMENT must carry its pinned target, a range that starts at the anchor row (1 from genesis) and ends at or before
+         * the target, progress past the anchor unless the anchor already is the target (re-verified anchor row, complete), a candidate at its end, and complete exactly when the target is reached.
          * Every other status, known or not, is never success: it carries no candidate and is not complete.
          */
         public CheckpointSegment {
@@ -191,7 +191,8 @@ public final class Models {
             if ("VALID_SEGMENT".equals(status)) {
                 if (targetVersion == null || headVersion == null || verifiedFromVersion == null || verifiedToVersion == null ||
                     candidate == null || failedVersion != null || verifiedFromVersion != Math.max(anchorVersion, 1) ||
-                    verifiedToVersion <= anchorVersion || verifiedToVersion > targetVersion || targetVersion > headVersion ||
+                    verifiedToVersion < anchorVersion || (verifiedToVersion == anchorVersion && !complete) ||
+                    verifiedToVersion > targetVersion || targetVersion > headVersion ||
                     candidate.version() != verifiedToVersion || complete != (verifiedToVersion.longValue() == targetVersion) ||
                     complete == (stopReason != null))
                     throw new IllegalArgumentException("Inconsistent segment");

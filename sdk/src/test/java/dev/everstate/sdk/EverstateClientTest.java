@@ -422,6 +422,17 @@ class EverstateClientTest {
                 assertNull(result.candidate());
                 assertThrows(IllegalStateException.class, result::next);
             }
+            // An anchor that already is the pinned target: its row is re-verified and the run is complete (no progress needed).
+            var atTarget = new Models.Checkpoint(1, project, "installation", "one", 9, "a".repeat(64));
+            response = segment(9, 9, 9, true, "null", good);
+            var finished = client.segmentCheckpoint("installation", "one", new Models.SegmentRequest(atTarget, 9L));
+            assertTrue(finished.complete());
+            assertEquals(9L, finished.candidate().version());
+            assertThrows(IllegalStateException.class, finished::next);
+            // The same range without completion is still no progress.
+            response = segment(9, 9, 9, false, "\"TIME_BUDGET\"", good);
+            assertEquals(SdkException.Category.INVALID_RESPONSE, assertThrows(SdkException.class,
+                () -> client.segmentCheckpoint("installation", "one", new Models.SegmentRequest(atTarget, 9L))).category());
             // The anchor must name the resource of the path, before anything is sent.
             int sent = requests.size();
             assertThrows(IllegalArgumentException.class, () -> client.segmentCheckpoint("installation", "two", resume));
