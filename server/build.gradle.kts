@@ -33,7 +33,11 @@ dependencies {
     testImplementation("org.testcontainers:testcontainers-postgresql")
     testImplementation("org.testcontainers:testcontainers-junit-jupiter")
 }
-tasks.test { useJUnitPlatform() }
+tasks.test {
+    useJUnitPlatform()
+    // Testcontainers reads this only from the environment. Cleanup: JVM shutdown hook, then scripts/clean-test-containers.sh.
+    environment("TESTCONTAINERS_RYUK_DISABLED", "true")
+}
 tasks.withType<AbstractArchiveTask>().configureEach {
     isPreserveFileTimestamps = false
     isReproducibleFileOrder = true

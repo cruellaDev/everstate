@@ -18,8 +18,7 @@ Checked 2026-12-08 against official sources only (TD-25, architecture review P1-
 | PostgreSQL JDBC (pgjdbc) | 42.7.15 (managed by Boot since 4.2.1; a BOM property override before that) | SECURITY.md: "latest 42.x" gets security fixes, features, bug fixes; "all the other versions": security fixes upon request. Supports PostgreSQL 8.4+ and Java 8+ (download page) | No EOL policy or date published. See advisory status below | https://jdbc.postgresql.org/, https://jdbc.postgresql.org/download/, https://github.com/pgjdbc/pgjdbc/blob/master/SECURITY.md, https://github.com/pgjdbc/pgjdbc/security/advisories |
 | Tomcat (embedded) | 11.0.30 (managed by Boot since 4.2.1; a BOM property override before that) | `whichversion.html`: 11.0.x "(Stable)", "the current focus of development", Java 17+; 10.1.x and 9.0.x also supported (9.0.x end of support no earlier than 31 March 2027) | No 11.0.x EOL date published (`tomcat-11.0-eol.html` 404). See advisory status below | https://tomcat.apache.org/whichversion.html, https://tomcat.apache.org/security-11.html |
 | NGINX | 1.30 (`1.30-alpine` digest) | 1.30.x is the current stable branch; older lines listed as legacy; no EOL policy published | No official date published | https://nginx.org/en/download.html |
-| Alpine (PostgreSQL/NGINX/helper bases) | 3.23 helper; PostgreSQL image on 3.25 (refreshed 2026-12-08) | main repository typically supported 2 years | 3.23: 2027-11-01; 3.24: 2028-06-01; 3.25: 2028-11-01 | https://alpinelinux.org/releases/ |
-| Ryuk | 0.12.0 | No release after 0.14.0 (2025-09); see supply-chain review | No official policy | Docker Hub tags |
+| Alpine (PostgreSQL/NGINX bases) | PostgreSQL image on 3.25 (refreshed 2026-12-08); NGINX image on 3.24 | main repository typically supported 2 years | 3.24: 2028-06-01; 3.25: 2028-11-01 | https://alpinelinux.org/releases/ |
 | Trivy | 0.77.0 | Not researched for support; pinned digest equals `latest` on 2026-12-08 | — | — |
 
 ## Security releases: adoption status (2026-12-08)
@@ -46,6 +45,6 @@ Recorded 2026-12-08 from the official pages above. Both releases were adopted (o
 
 - Prefer the newest **supported** patch of the current line; Java and PostgreSQL major changes need owner approval (unchanged).
 - Patch updates follow `supply-chain.md`: lock/verification refresh from reviewed inputs, full CI, all scan scopes.
-- Review this table at least quarterly and whenever a pinned line approaches a published end date or a new major is released. Nearest published dates today: Kotlin 2.4 (2027-12-03) and Alpine 3.23 (2027-11-01).
+- Review this table at least quarterly and whenever a pinned line approaches a published end date or a new major is released. Nearest published dates today: Kotlin 2.4 (2027-12-03) and Alpine 3.24 (2028-06-01).
 - SDK consumers need not match the server's Kotlin: the SDK is a Java 21 library whose runtime classpath has no Kotlin artifact, and the Kotlin example is compiled by its own isolated compiler configuration in the separate `sdk` build. The example uses 2.4.21 because it is the only line with a published support date, not because the server does.
 - Open follow-ups (TD-25): pgjdbc and Tomcat policies recorded 2026-12-08, and their newer security releases need an owner decision (above). Gradle 9 adoption stays a separate follow-up (not approved).

@@ -18,5 +18,10 @@ jobs:
           persist-credentials: false
       - name: Record verified source
         run: python3 scripts/ci-source-evidence.py health --summary
+      - name: Record image use
+        run: bash scripts/image-use.sh start
       - run: bash scripts/verify-wrapper.sh
       - run: bash scripts/test-health.sh
+      - name: Compare used images with the scanned inventory
+        if: always()
+        run: bash scripts/image-use.sh check

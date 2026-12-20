@@ -44,10 +44,11 @@ docker build --platform "$platform" -t "$image" server
 container=$(docker create --platform "$platform" "$image")
 docker cp "$container:/app/server.jar" "$temporary/artifact/server.jar"
 cp "$temporary/artifact/server.jar" "$reports/server.jar"
-docker rm "$container" >/dev/null
-container=''
 docker image inspect "$image" > "$reports/image-inspect.json"
 docker image save --output "$reports/runtime-image.tar" "$image"
+# Kept until here so image-use.sh can read the image ID of the container.
+docker rm "$container" >/dev/null
+container=''
 trivy rootfs --no-progress --scanners vuln --list-all-pkgs --ignorefile /dev/null \
   --format json --output /reports/artifact.json /artifact
 trivy rootfs --no-progress --scanners vuln --ignorefile /dev/null \
@@ -58,28 +59,7 @@ trivy rootfs --no-progress --scanners vuln --ignorefile /dev/null \
   --format cyclonedx --output /reports/sdk.cdx.json /sdk-artifact
 trivy image --no-progress --scanners vuln --list-all-pkgs --ignorefile /dev/null \
   --input /reports/runtime-image.tar --format json --output /reports/runtime.json
-python3 - "$root" "$reports/external-images.json" "$scanner" <<'PY'
-import json
-import pathlib
-import re
-import sys
-root = pathlib.Path(sys.argv[1])
-references = set()
-references.add(sys.argv[3])
-for line in (root / 'server/Dockerfile').read_text().splitlines():
-    match = re.match(r'\s*FROM\s+(\S+)', line, re.I)
-    if match:
-        references.add(match.group(1))
-for path in root.glob('compose*.yaml'):
-    for match in re.finditer(r'^\s*image:\s*[\x27\x22]?([^\s\x27\x22]+)', path.read_text(), re.M):
-        references.add(match.group(1))
-for line in (root / 'server/src/test/resources/testcontainers.properties').read_text().splitlines():
-    if '.container.image=' in line:
-        references.add(line.split('=', 1)[1].strip())
-if not references or any(not re.fullmatch(r'[^\s]+@sha256:[a-f0-9]{64}', reference) for reference in references):
-    raise SystemExit('Every external image must have an exact SHA-256 digest')
-pathlib.Path(sys.argv[2]).write_text(json.dumps(sorted(references), indent=2) + '\n')
-PY
+python3 scripts/image-inventory.py "$root" "$scanner" > "$reports/external-images.json"
 python3 - "$reports/external-images.json" <<'PY' > "$temporary/images"
 import json
 import sys

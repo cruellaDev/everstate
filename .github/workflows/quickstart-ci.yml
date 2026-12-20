@@ -18,6 +18,8 @@ jobs:
           persist-credentials: false
       - name: Record verified source
         run: python3 scripts/ci-source-evidence.py quickstart --summary
+      - name: Record image use
+        run: bash scripts/image-use.sh start
       - run: bash scripts/verify-wrapper.sh
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
@@ -35,3 +37,6 @@ jobs:
       - name: Drop cached Gradle distributions (wrapper re-downloads and checks distributionSha256Sum)
         run: rm -rf ~/.gradle/wrapper/dists
       - run: bash scripts/smoke-test.sh
+      - name: Compare used images with the scanned inventory
+        if: always()
+        run: bash scripts/image-use.sh check

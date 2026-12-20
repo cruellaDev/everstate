@@ -1,10 +1,16 @@
 # Project status
 
-2026-12-20 — Security patch (owner-approved; branch `fix/boot-4.2.1-jackson-security`): Spring Boot 4.2.0 → 4.2.1 (Framework 7.1.1), server Jackson 3.1.8 → 3.1.10, SDK Jackson 2.21.9 → 2.21.10. Boot 4.2.1 manages Tomcat 11.0.30 and pgjdbc 42.7.15, so those two overrides are removed and the versions stay the same. CVE-2026-142547 (Medium) affected the server: a 2 MB authenticated request took about 800 ms instead of about 30 ms, and takes about 30 ms after the patch, with the same response. API, Digest v1, schema, transactions and admission are unchanged. Details: `docs/security/2026-12-20-boot-jackson-patch.md`. Supply Chain and the Alpha Release Gate stay BLOCKED; the feature freeze stays; Tier 2/3 not performed.
+2026-12-21 — Ryuk and the unused Alpine helper image removed (owner-approved; PR #109). Only tests, scripts, CI and documents change; the product, API, schema and Digest v1 do not.
+- Server tests run without Ryuk. Containers carry the process, host and run that own them. If a test JVM is killed, a container and its volume can remain; `scripts/clean-test-containers.sh` removes only what a dead run of this project left.
+- The scan inventory now follows every image reference in the repository, and each CI job fails if Docker ran an image outside it. An image built in the job must match by image ID, not only by name, and an incomplete recording fails. Ryuk or Alpine would be scanned again, or rejected, if they came back.
+- Local runs on ARM64 used neither image. The removal from the scan scope counts as verified only after the hosted runs of the pull request confirm it; the finding comparison with the 179 / 55 baseline is recorded there.
+- Details and limits: `docs/architecture/supply-chain.md`. Supply Chain and the Alpha Release Gate stay BLOCKED by the remaining images; the feature freeze stays; Tier 2/3 not performed; TD-12 Deferred.
+
+2026-12-20 — Security patch (owner-approved; PR #108, merged into `integration/core-alpha` as `f8e169d` on 2026-12-21): Spring Boot 4.2.0 → 4.2.1 (Framework 7.1.1), server Jackson 3.1.8 → 3.1.10, SDK Jackson 2.21.9 → 2.21.10. Boot 4.2.1 manages Tomcat 11.0.30 and pgjdbc 42.7.15, so those two overrides are removed and the versions stay the same. CVE-2026-142547 (Medium) affected the server: a 2 MB authenticated request took about 800 ms instead of about 30 ms, and takes about 30 ms after the patch, with the same response. API, Digest v1, schema, transactions and admission are unchanged. Details: `docs/security/2026-12-20-boot-jackson-patch.md`. Supply Chain and the Alpha Release Gate stay BLOCKED; the feature freeze stays; Tier 2/3 not performed.
 
 Follow-up order decided by the owner on 2026-12-20; each step needs its own approval:
-1. This security patch.
-2. Remove Ryuk and the unused Alpine helper image. Both stay in the scan scope until every execution path is shown not to use them.
+1. Security patch: merged (PR #108).
+2. Remove Ryuk and the unused Alpine helper image (entry of 2026-12-21 above). Both stay in the scan scope until every execution path is shown not to use them.
 3. Policy and document alignment: the limited freeze exceptions of PRs #103-#106, the RC wording, outdated status text, and the Rust review candidate (PROPOSED / NOT APPROVED FOR IMPLEMENTATION).
 4. Release artifacts and signed provenance. Signed provenance stays an Alpha release requirement.
 5. Upstream image refresh, then reassessment of the 31 gosu findings. They are NOT_AFFECTED candidates only; no exception is approved.

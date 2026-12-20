@@ -22,7 +22,7 @@ The authorized migration and cumulative draft preserve the all-scope HIGH/CRITIC
 | JVM | Strict locks for all resolvable project configurations and buildscript classpath; SHA-256 verification of artifacts and metadata, including plugins/tests; Maven Central and Gradle Plugin Portal only |
 | Runtime dependencies | Boot 4.2.1/Framework 7.1.1, Jackson 3.1.10 (security override of the BOM property `jackson-bom.version`; see runtime-support.md), Tomcat 11.0.30, pgjdbc 42.7.15, Kotlin2.4.21 and Flyway12.11.0 from the Boot BOM; old per-library/buildscript forces removed. Independent SDK Jackson2 remains separately locked |
 | Browser | Exact Playwright 1.55.1, committed npm lock with integrity values, npm ci --ignore-scripts, Node 22.23.5/npm 10.9.9; local installed Playwright downloads Chromium explicitly |
-| Images | Official Temurin 21 JDK/JRE, PostgreSQL 17, NGINX 1.30, Alpine 3.23 and Testcontainers Ryuk 0.12.0 pinned by multi-platform manifest digest; Dockerfiles/Compose/test helper configuration are inventory inputs |
+| Images | Official Temurin 21 JDK/JRE, PostgreSQL 17 and NGINX 1.30 pinned by multi-platform manifest digest. The inventory is every image reference found in tracked build, test, Compose, script and workflow files; see "Image inventory and actual use" |
 | CI | All external actions full-SHA pinned, contents:read, checkout persist-credentials:false, no shared dependency caches, no pull_request_target, schedules, PR-title interpolation, registry push, or signing credentials |
 | Tools | Trivy 0.77.0 image pinned by manifest SHA-256; Python standard library policy checker; Docker/Compose and OS utilities remain hosted-runner platform inputs, not hermetically pinned |
 
@@ -42,6 +42,37 @@ Action release mappings verified against official tag refs and Node24 action met
 - upload-artifact v7.0.2 → `cf430e030ddbb5b0abf93d22962f4752f3646cd9` (test-result evidence only; sanitized JUnit XML without test stdout/stderr, 30-day retention, no secrets in scope)
 
 Hosted Ubuntu 24.04 runners must support those actions' Node24 runtime. Product Node remains 22. Browser binaries and apt packages installed by Playwright are an additional TLS/download/platform trust boundary; npm lock integrity does not attest Chromium or OS packages. No browser signature-verification claim is made. CI PR code can execute arbitrary build scripts, but receives no deployment secrets or persistent checkout credentials. Docker socket access is privileged: only isolated disposable runners and trusted local Docker environments are supported.
+
+## Image inventory and actual use
+
+Since 2026-12-21 the Testcontainers helper images Ryuk 0.12.0 and Alpine 3.23 (tiny image) are no longer used, referenced or scanned. Ryuk had access to the Docker socket. Nothing was excluded by name; the scan scope follows what the repository references and what Docker runs.
+
+- **Inventory:** `scripts/image-inventory.py` collects every exact image reference. An image reference without a digest in a Dockerfile, YAML file or test fails the scan. A helper image that comes back is scanned again.
+- **Helper settings:** Testcontainers would otherwise start its built-in defaults. `server/build.gradle.kts` disables Ryuk for every Gradle test run, also when the shell sets the variable to `false`. `testcontainers.properties` replaces both helper names with values that do not exist. A run without the Gradle setting (for example a plain IDE test runner) fails and starts no helper. If either setting is missing or changed, or a helper override appears elsewhere, the inventory fails.
+- **Actual use:** `scripts/image-use.sh` records container creation and image pulls from the Docker daemon. Every CI job runs it and fails if an image outside the inventory was used. Containers started from a cached image are recorded too. A recording without any inventoried container also fails.
+- **Images built here:** the name of a local image is not enough. A container that runs one must have the ID of an image that a build finished during the same recording. A retagged, loaded or older image with an allowed name fails.
+- **Complete recording:** one event stream must deliver both a start marker and an end marker (two empty volumes with unique names). Recording starts before the job uses Docker. A recorder or event stream that stops early fails the check, and events up to the end marker are included.
+- **Negative controls:** `scripts/test-supply-chain-policy.py` checks the rules; `scripts/test-image-use.sh` tries them against a real Docker daemon in Supply Chain CI.
+- **Limits:**
+  - The tiny image would be needed to run the server tests from inside a container, or for file mounts that Testcontainers checks. Neither is used or supported.
+  - The inventory does not parse image names without a digest in shell commands, except Ryuk. The recorded use covers those.
+  - Images that BuildKit fetches for a build create no container event. They come from the Dockerfile and are inventoried there. The build check proves that an image was built during the recording, not from which Dockerfile.
+
+## Test container cleanup
+
+Ryuk used to remove containers after a test JVM died. Now:
+
+| End of the run | Cleanup |
+|---|---|
+| Normal end, failed test, Ctrl-C, SIGTERM | Testcontainers removes its containers and their volumes |
+| Test JVM killed (SIGKILL, out-of-memory kill, host crash) | **Containers and volumes can remain** until `bash scripts/clean-test-containers.sh` is run |
+
+Every test container carries the process ID and host name of its JVM, and the Testcontainers session ID of the run. The script removes only containers of this host whose process no longer exists, with their anonymous volumes. It keeps and reports everything else: other projects, other hosts, live owners, and containers whose owner cannot be established. It never prunes. It fails if a removal fails or an owner is unknown. `--check` only reports; Server CI runs it after the tests.
+
+- If the process ID was reused by another program, the container is kept. Check it by hand and remove it by ID.
+- A volume that has already lost its container carries no owner, so the script does not touch it.
+- The server tests create no Docker network.
+- Leftovers do not affect the next run: each run starts its own containers on random ports. To rerun safely after a kill, run the script, then the tests.
 
 ## Tool choice
 
