@@ -27,7 +27,7 @@ Installed agents and software registrations remain representative initial use ca
 
 ## Current implementation and limits
 
-The current development line uses supported Spring Boot4.2.0/Framework7.1.0 with Jackson3, Java21 and PostgreSQL17; the independent JVM SDK does not require Spring. See the [migration evidence and limits](docs/reviews/2026-12-07-spring-boot-migration.md). A successful migration test is not release approval.
+The current development line uses supported Spring Boot 4.2.1/Framework 7.1.1 with Jackson3, Java21 and PostgreSQL17; the independent JVM SDK does not require Spring. See the [migration evidence and limits](docs/reviews/2026-12-07-spring-boot-migration.md). A successful migration test is not release approval.
 
 The unreleased, self-hosted Alpha implementation is developed on `integration/core-alpha`. `main` is the canonical public development source; integrating into it is not a release. It includes a project-scoped journal/API-key boundary, versioned idempotent appends, history, digest-chain integrity checks, per-resource checkpoint export/comparison, reconciliation/review reports, dashboard, Java/Kotlin SDK, local recovery examples and bounded health checks.
 

@@ -11,7 +11,7 @@ dependencyLocking {
 val kotlinCompiler by configurations.creating
 val kotlinExample by configurations.creating
 dependencies {
-    api("com.fasterxml.jackson.core:jackson-databind:2.21.9")
+    api("com.fasterxml.jackson.core:jackson-databind:2.21.10")
     testImplementation("org.junit.jupiter:junit-jupiter:5.12.2")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.12.2")
     kotlinCompiler("org.jetbrains.kotlin:kotlin-compiler-embeddable:2.4.21")

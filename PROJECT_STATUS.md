@@ -1,5 +1,14 @@
 # Project status
 
+2026-12-20 — Security patch (owner-approved; branch `fix/boot-4.2.1-jackson-security`): Spring Boot 4.2.0 → 4.2.1 (Framework 7.1.1), server Jackson 3.1.8 → 3.1.10, SDK Jackson 2.21.9 → 2.21.10. Boot 4.2.1 manages Tomcat 11.0.30 and pgjdbc 42.7.15, so those two overrides are removed and the versions stay the same. CVE-2026-142547 (Medium) affected the server: a 2 MB authenticated request took about 800 ms instead of about 30 ms, and takes about 30 ms after the patch, with the same response. API, Digest v1, schema, transactions and admission are unchanged. Details: `docs/security/2026-12-20-boot-jackson-patch.md`. Supply Chain and the Alpha Release Gate stay BLOCKED; the feature freeze stays; Tier 2/3 not performed.
+
+Follow-up order decided by the owner on 2026-12-20; each step needs its own approval:
+1. This security patch.
+2. Remove Ryuk and the unused Alpine helper image. Both stay in the scan scope until every execution path is shown not to use them.
+3. Policy and document alignment: the limited freeze exceptions of PRs #103-#106, the RC wording, outdated status text, and the Rust review candidate (PROPOSED / NOT APPROVED FOR IMPLEMENTATION).
+4. Release artifacts and signed provenance. Signed provenance stays an Alpha release requirement.
+5. Upstream image refresh, then reassessment of the 31 gosu findings. They are NOT_AFFECTED candidates only; no exception is approved.
+
 2026-12-20 — Post-restore recovery validation and follow-up documentation (docs only). The validation ran locally on `67d9437` with synthetic data and real `pg_dump`/`pg_restore`: 54 of 56 checks passed at first. The 2 failures were wrong expectations in the test harness: they expected a row written after the backup, and never journaled, to survive the restore. The expectations were corrected and the affected checks rerun; they pass. No Core Alpha blocking defect found. Not verified: physical backup, PITR, replica promotion, writes continuing during snapshot capture, the recovery flow through NGINX/TLS or driven by the SDK (CI covers an SDK restore walkthrough), first-time users, and production-grade failure domains. It is not a release approval. Documentation added:
 - how to build a snapshot, and how to locate the resource that blocks a reconcile (reconciliation.md);
 - why periodic full verification is needed (checkpoints.md);
