@@ -80,7 +80,7 @@ These classifications use only evidence already recorded in `TECHNICAL_DEBT.md`.
 
 ## 4. Supported environments
 
-Supported versions follow `runtime-support.md`: Java 21, PostgreSQL 17, Spring Boot 4.2.0, Tomcat and pgjdbc as pinned, and Gradle 8.14.8. Evidence platforms are hosted Ubuntu 24.04 AMD64 (CI) and local macOS ARM64 with OrbStack. They are reported separately, and one does not stand in for the other. Container images are pinned by digest. No production platform, orchestrator or cloud is supported.
+Supported versions follow `runtime-support.md`: Java 21, PostgreSQL 17, Spring Boot 4.2.1, Tomcat and pgjdbc as pinned, and Gradle 8.14.8. Evidence platforms are hosted Ubuntu 24.04 AMD64 (CI) and local macOS ARM64 with OrbStack. They are reported separately, and one does not stand in for the other. Container images are pinned by digest. No production platform, orchestrator or cloud is supported.
 
 ## 5. Operational limits
 
