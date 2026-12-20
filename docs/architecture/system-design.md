@@ -29,5 +29,20 @@ An Authoritative State Registry is a future extension, not the meaning of today'
 - Caller-declared completeness/coordination and opaque watermarks are not server proof that every required event was captured.
 - mTLS, Proof of Possession, attestation and trusted registration/transition policies require separate security design, not inference from a hash chain.
 
+## Future architecture consideration: Rust adoption and component evolution
+
+**PROPOSED / NOT APPROVED FOR IMPLEMENTATION.** To be reviewed after the Core Alpha release. No adoption date or version is set. The Kotlin/Spring Boot core server stays. This is neither technical debt nor a condition for the Alpha release.
+
+- **Components to consider:** independent integrity verifier, recovery CLI, snapshot collector, recovery agent, canonical payload encoder, hash chain/integrity engine, reconciliation engine.
+- **Criteria:**
+  - real operational and user needs;
+  - measured CPU, memory and throughput;
+  - digest compatibility across languages (byte-identical canonical payloads and digests);
+  - whether the component can run and be verified on its own;
+  - independence of failure and trust domains;
+  - supply-chain security;
+  - development and maintenance cost;
+  - whether JNI/FFI would be needed.
+
 ## First demo
 Create a backup of a synthetic customer DB, record additional registrations and execution outcomes, restore the backup, compare with the independent journal, and export a dry-run recovery plan. Include a revoked identity and an unknown execution outcome.

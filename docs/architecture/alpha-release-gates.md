@@ -31,9 +31,24 @@ Requires:
 4. Critical/High findings FIXED or evidenced NOT_AFFECTED only. Medium findings follow the existing policy.
 5. Release notes stating the verified scope and its limits, including whether a Tier 3 Independent Assessment covers that SHA and its artifacts (and which), or that none has been performed.
 6. Licence obligations of each released artifact met and reviewed: for the server JAR, the third-party NOTICE files and licence texts of the bundled libraries and the EPL-2.0 source-availability terms; for container images, also the GPL/LGPL obligations of the OS packages; for the SDK, licence metadata in its POM. A source link alone is not assumed to satisfy GPL/LGPL/EPL obligations.
-7. Owner release approval.
+7. Signed provenance for every released artifact, and a documented way for consumers to verify it (see below).
+8. Owner release approval.
 
 Tier 3 is not an Alpha release requirement.
+
+#### Signed provenance and consumer verification
+`supply-chain.md` already made signed provenance and consumer-side verification release gates, but the list above did not name them. The owner confirmed the requirement on 2026-12-20; item 7 was added on 2026-12-21. **It is not met:** today's evidence is unsigned.
+
+| Term | What it shows | What it does not show | Today |
+|---|---|---|---|
+| SHA-256 checksum | Two files have the same bytes | Who built the file, or from what | Recorded in the Supply Chain manifest |
+| SBOM | The components found in an artifact | That the list came from a trusted build | CycloneDX for the server JAR and the SDK |
+| Artifact provenance | Which source commit, workflow and run produced an artifact digest | Anything trustworthy while it is unsigned, because the builder can write any value | Unsigned manifest |
+| Signed attestation | That an identified signer made a statement, such as provenance, about an exact digest | That the artifact is free of vulnerabilities, or that the source was reviewed | None |
+| Consumer verification | That the downloaded file matches a valid attestation from the expected signer, repository and commit | Anything, if the consumer skips the check | None |
+
+- **The released files are the verified files.** The artifact that is scanned, reviewed in Tier 2, attested and published must have one and the same digest. A rebuilt file with a different digest is a different artifact and needs its own verification.
+- **No tool is prescribed.** GitHub Artifact Attestations are one candidate. The choice, the signing identity, the workflow permissions and the distribution channel each need owner approval; none is approved yet.
 
 ### Production Readiness Gate
 Required before Everstate officially supports production use or declares v1.0 stability. It may be brought forward when real customer data or a supported production pilot needs it.
