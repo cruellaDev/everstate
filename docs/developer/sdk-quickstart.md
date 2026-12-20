@@ -91,14 +91,20 @@ ls sdk/build/supply-chain/artifact
 
 The SDK's Jackson line (2.x, `com.fasterxml.jackson`) is separate from the server's Jackson 3. If your application already uses Jackson 2, keep one version on the classpath, at least the SDK's locked version.
 
-## Checkpoint verify and advance are not in the SDK
+## Checkpoints
 
-The SDK covers the operations that existed when it was written: `exportCheckpoint` and `compareCheckpoint`. Suffix verification and advance (`POST /v1/journal/{type}/{id}/checkpoint/verify` and `/checkpoint/advance`, ADR 0003) came later and have **no SDK methods**. Adding them is a new SDK API, which the feature freeze blocks; it is proposed in `docs/reviews/2026-12-10-developer-experience.md`. Until then, call them over HTTP with the same API key, sending the checkpoint JSON you stored:
+The SDK has `exportCheckpoint`, `compareCheckpoint`, `verifyCheckpoint`, `advanceCheckpoint` and `segmentCheckpoint` (the last three since PR #105, 2026-12-18). Roll a stored checkpoint forward like this:
 
-```sh
-curl --fail-with-body -sS -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
-  --data-binary @checkpoint.json "$BASE_URL/v1/journal/installation/device-42/checkpoint/verify"
+```java
+// stored: the Models.Checkpoint you keep outside the journal database
+var advance = client.advanceCheckpoint(stored);
+if (advance.verification().status().equals("VALID_SINCE_CHECKPOINT")) {
+    Models.Checkpoint candidate = advance.candidate();
+    // Store candidate in your independent location first. Only then does it replace the old checkpoint.
+}
 ```
+
+The SDK stores no checkpoint. `verifyCheckpoint` and `advanceCheckpoint` do not re-hash rows before the checkpoint; `compareCheckpoint` verifies the full chain within the row and time budgets. See the [method table](../architecture/jvm-sdk.md).
 
 Operating rules for checkpoints (create one before 10,000 versions, keep it independently, and replace it after an advance) are in `docs/architecture/checkpoints.md`.
 

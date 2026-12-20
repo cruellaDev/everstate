@@ -1,9 +1,10 @@
 # Project status
 
-2026-12-20 — Post-restore recovery validation and follow-up documentation (docs only). The validation ran locally on `67d9437` with synthetic data and real `pg_dump`/`pg_restore`: 54 of 56 checks passed, and the 2 failures were wrong expectations in the test harness. No Core Alpha blocking defect found. Not covered: physical backup, PITR, replica promotion, and writes continuing during snapshot capture. It is not a release approval. Documentation added:
+2026-12-20 — Post-restore recovery validation and follow-up documentation (docs only). The validation ran locally on `67d9437` with synthetic data and real `pg_dump`/`pg_restore`: 54 of 56 checks passed at first. The 2 failures were wrong expectations in the test harness: they expected a row written after the backup, and never journaled, to survive the restore. The expectations were corrected and the affected checks rerun; they pass. No Core Alpha blocking defect found. Not verified: physical backup, PITR, replica promotion, writes continuing during snapshot capture, the recovery flow through NGINX/TLS or driven by the SDK (CI covers an SDK restore walkthrough), first-time users, and production-grade failure domains. It is not a release approval. Documentation added:
 - how to build a snapshot, and how to locate the resource that blocks a reconcile (reconciliation.md);
 - why periodic full verification is needed (checkpoints.md);
 - what to do when port 5432 or 8080 is in use (quickstart);
+- the SDK checkpoint methods, replacing a section that still said they did not exist (sdk-quickstart.md);
 - the TD-12 benchmark result and the decision to keep it Deferred (TECHNICAL_DEBT.md).
 
 The entries for PRs #103-#106 below now state their merges. `main` is still `00a3ed1`. Supply Chain and the Alpha Release Gate stay BLOCKED; the feature freeze stays; Tier 2/3 not performed.
