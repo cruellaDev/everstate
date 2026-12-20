@@ -9,6 +9,7 @@ import java.time.Duration
 import java.util.UUID
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.http.HttpStatus
+import org.springframework.http.server.PathContainer
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Semaphore
 import java.io.BufferedReader
@@ -66,9 +67,12 @@ class HttpHardening(private val authentication: ProjectAuthentication, private v
         response.setHeader("Content-Security-Policy",
             "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
         response.setHeader("Cache-Control", "no-store")
+        val segments: List<PathContainer.PathSegment>
         val path = try {
-            ServletRequestPathUtils.parseAndCache(request).pathWithinApplication().elements().joinToString("") { element ->
-                if (element is org.springframework.http.server.PathContainer.PathSegment) element.valueToMatch() else element.value()
+            val elements = ServletRequestPathUtils.parseAndCache(request).pathWithinApplication().elements()
+            segments = elements.filterIsInstance<PathContainer.PathSegment>()
+            elements.joinToString("") { element ->
+                if (element is PathContainer.PathSegment) element.valueToMatch() else element.value()
             }
         } catch (_: IllegalArgumentException) {
             problems.write(request, response, ApiError.INVALID_REQUEST)
@@ -76,6 +80,20 @@ class HttpHardening(private val authentication: ProjectAuthentication, private v
         }
         if (!path.startsWith("/v1/")) {
             chain.doFilter(request, response)
+            return
+        }
+        // TD-23: the decoded path above is a superset of what Spring MVC can route under /v1, so classification stays as
+        // strict as before. Within /v1, path structure and identifier values are kept apart before any other work:
+        // - a raw ';' starts path parameters, which routing strips: "a;b" would address resource "a" (encoded %3B is a value);
+        // - structural segments must be literal: an encoded '/' there (/v1%2Fjournal) can never match a route.
+        if (segments.any { ';' in it.value() }) {   // raw text: also "a;" and "a;=", whose parameters() are empty
+            problems.write(request, response, ApiError.INVALID_REQUEST)
+            return
+        }
+        if (segments.first().valueToMatch() != "v1" ||
+            (path.startsWith("/v1/journal") && segments.getOrNull(1)?.valueToMatch() != "journal")) {
+            response.setHeader("Connection", "close")
+            problems.write(request, response, ApiError.NOT_FOUND)
             return
         }
         // Bound concurrent authentication, buffering and synchronous API work per instance.
