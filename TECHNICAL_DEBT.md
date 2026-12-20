@@ -14,7 +14,7 @@ P0 blocks alpha; P1 resolve before affected feature or alpha; P2 evidence-driven
 | TD-09 | P1 | Partial | Boot4 intermediate ARM6411-scope/50-library evidence: source/JAR/runtime/SDK0H/C, external121 occurrences/51 IDs remain blocked. Six obsolete Spring exceptions removed with actual scans/official fixes;39 policy+2SBOM tests and lock/checksum tamper controls passed. Final same-HEAD both-platform evidence remains required. See docs/reviews/2026-12-07-spring-boot-migration.md. Review candidate only, not release-ready. Per-SHA counts (historical text above kept): 121 occurrences / 51 IDs at `1ea6272` (2026-12-07 hosted CI), 107 / 50 at `8fac17e` (after PR82, 2026-12-08), 119 / 51 at `8a04c85` (2026-12-11 hosted; +12 = CVE-2026-136270 in the Temurin base images, newly reported by the scanner DB) |
 | TD-10 | P0 | Partial | Cumulative control review and minimal ProblemDetail instance/path Unicode fixes with regression tests; latest HEAD CI and separate Security Review required. Supply-chain findings, independent review and operational exposure gates remain blocked. **Exit split 2026-12-12 (status unchanged):** Alpha part = Tier 2 Security-focused Review on the RC SHA with Critical/High FIXED or NOT_AFFECTED; Production part = production secret management, distributed quotas, monitoring/audit and real outage-recovery controls, required by the Production Readiness Gate. See docs/reviews/2026-12-06-alpha-security-boundary.md; earlier PR34–43 local controls remain scoped, not production readiness |
 | TD-11 | P1 | Verified alpha scope at PR50 | 69dfdb2: all three CI and Codex Code Review passed; 64 local tests passed. Shared empty-snapshot resourceType and strict watermark text validation, caller completeness/coordination contract. No server completeness or historical alignment guarantee |
-| TD-12 | P2 | Deferred | Benchmark project lock |
+| TD-12 | P2 | Deferred | Benchmark project lock. Benchmarked locally 2026-12-20: the lock is the per-project append bottleneck. Owner decision: keep the project lock and stay Deferred; re-evaluate against a target load or real operational need (note below) |
 | TD-13 | P2 | Deferred | Helm/advanced observability v0.2; alpha baseline health |
 | TD-14 | P3 | Deferred | External KMS v0.4 |
 | TD-15 | P0 | Verified at PR31 | Recovery fails closed on missing/invalid/unverified journal evidence in same snapshot |
@@ -73,3 +73,12 @@ Baseline before 2026-12-08: 20 items — 14 verified, 2 partial (TD-09/10), 1 op
 2026-12-17 (TD-24 scalable verification, owner-approved limited freeze exception): implementation on a branch. TD-24 and TD-27 stay Partial (P1). No status change. Counted from the status column: 27 items.
 
 2026-12-20 (TD-23 P2-5 resource identifiers, owner-approved limited freeze exception): TD-24 Partial → Verified (Core Alpha scope, PR #105; owner decision 2026-12-19). TD-23 stays Open (P2-5 resolved only). TD-27 stays P1 Partial. Counted from the status column: 27 items.
+
+2026-12-20 (TD-12 project-lock benchmark, owner decision): TD-12 stays Deferred; Core Alpha keeps the project advisory lock plus the resource row lock. No code, schema, Digest v1, admission or transaction change.
+- Environment: `67d9437` with scratch-only probes and lock variants, MacBook Air M2 / OrbStack, PostgreSQL 17 with `fsync=on`, 5 s windows (3-4 s for large payloads), 2-3 repetitions.
+- Finding: appends to different resources of one project do not scale with concurrency. About 500 appends/s at best calling the service directly and about 370/s over HTTP (~100-byte payloads). Different projects reached about 1,000/s over HTTP.
+- Candidate kept: a lock on project + idempotency key plus the resource row lock. It reached about 1,080/s calling the service directly and passed every integrity check in these runs. Removing the advisory lock entirely is not an option: races on one idempotency key returned 500 instead of 409.
+- Limits: local numbers with up to ±50% spread and unexplained multi-second stalls; do not extrapolate. Not verified: the candidate over HTTP and long-running load. Absence of deadlocks is not guaranteed in general.
+- The project has no throughput target, so there is nothing to judge the result against yet.
+
+Counts unchanged: 27 items.

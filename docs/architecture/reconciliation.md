@@ -19,7 +19,7 @@ Checkpoint-aware reconcile (TD-24, 2026-12-17):
   - a checkpoint newer than the head (`ROLLBACK`);
   - a checkpoint for a resource that has no journal head (`MISSING_RESOURCE`);
   - a failed suffix (`INVALID`).
-  The reason does not name the resource; use `checkpoint/verify` per resource to locate it.
+  The reason does not name the resource; see [Locating the resource that blocks a reconcile](#locating-the-resource-that-blocks-a-reconcile).
 - **Response:** only when `checkpoints` is present (an empty list included), the response and the report carry `verification`:
   - `basis`: `FULL_VERIFICATION`, `CHECKPOINT_VERIFICATION` or `MIXED`;
   - `rowsVerified`;
@@ -30,6 +30,57 @@ Checkpoint-aware reconcile (TD-24, 2026-12-17):
 - **Time budget:** verification stops 5 s before the 30 s transaction timeout. It then answers `409 VERIFICATION_LIMIT_EXCEEDED` with `reason: TIME_BUDGET` instead of running into the timeout (`503 DATABASE_UNAVAILABLE`). This is a contract change for slow requests that previously ended in 503. A 503 is still possible, for example when a single query or the database is slow.
 - **Resource limit:** the 1000-resource limit is unchanged.
 Payload comparison uses canonical encoding: numeric equivalents compare equal, exact decimals remain distinct, and array order and JSON types matter.
+
+## Building the snapshot from your tables
+
+The caller builds the snapshot; Everstate has no collector. One entry per present resource: `resourceId`, `version` and the full `payload`, in the same shape the application appended. Step 5 of the [restore tutorial](../tutorials/real-restore.md#5-ask-everstate-what-differs) has a working PostgreSQL query that builds the whole request. When adapting it:
+
+- **Leave out rows the application treats as revoked or deleted** (`WHERE status <> 'REVOKED'`); see [Snapshot membership](#snapshot-membership-and-revokeddeleted-heads-clarified-2026-12-10).
+- **Keep the query to the data that belongs to the authenticated project.** If your tables hold several tenants, the tenant filter that corresponds to that project is correct and needed.
+- **Declare `COMPLETE` only if the query returns every present resource of the type within that scope** (no `LIMIT`, page or other filter that leaves some out) **and** writes were coordinated as `QUIESCED` or `WATERMARK` requires. Otherwise leave the context out: the result is then `INCONCLUSIVE`, which is the correct answer.
+- **Read all rows in one statement or one transaction snapshot**, so the snapshot does not mix two moments.
+
+## Locating the resource that blocks a reconcile
+
+A blocked reconcile is a `409` with no differences and no report, and the problem does not name the resource. Do not work around it by dropping checkpoints or resources from the request. Find the resource first, with the request you just sent (here `/tmp/everstate-request.json`), `TOKEN` and `BASE_URL`:
+
+```sh
+python3 - /tmp/everstate-request.json <<'PY'
+import json, os, sys, urllib.parse, urllib.request
+request = json.load(open(sys.argv[1]))
+base = os.environ.get("BASE_URL", "http://127.0.0.1:8080")
+segment = lambda s: urllib.parse.quote(s, safe="").replace(".", "%2E")
+def call(id, operation, body=None):
+    url = "/".join([base, "v1/journal", segment(request["resourceType"]), segment(id), operation])
+    data = None if body is None else json.dumps(body).encode()
+    headers = {"Authorization": "Bearer " + os.environ["TOKEN"], "Content-Type": "application/json"}
+    return json.load(urllib.request.urlopen(urllib.request.Request(url, data, headers)))
+checkpoints = {c["resourceId"]: c for c in request.get("checkpoints") or []}
+for id in sorted(checkpoints.keys() | {r["resourceId"] for r in request["resources"]}):
+    anchor = checkpoints.get(id)
+    result = call(id, "checkpoint/verify", anchor) if anchor else call(id, "integrity")
+    if result["status"] not in ("VALID", "VALID_SINCE_CHECKPOINT", "NOT_FOUND"):
+        print(json.dumps(id, ensure_ascii=False), result)
+PY
+```
+
+It applies the reconcile's own rule to each resource: from the checkpoint where the request has one, otherwise from version 1. It only reads. Each call has its own transaction, snapshot and budgets, so the results together are a diagnosis, not a verification of the single snapshot a reconcile uses.
+
+- `NOT_FOUND` is skipped: a snapshot row without journal history is `UNTRACKED`, not a blocked reconcile.
+- **No output does not mean the journal is sound.** The API does not list resource ids, so a journal head that is in neither the snapshot nor the checkpoints is not checked. After a restore those are exactly the missing registrations. Repeat the check (`GET …/integrity`) for the ids in your own inventory, logs or outbox.
+- If every resource passes but the code was `VERIFICATION_LIMIT_EXCEEDED`, do not conclude from that alone that the type's total row count is over the budget. A reconcile shares one row budget and one time budget across the type. Possible causes:
+  - the time budget (the 409 then has `reason: TIME_BUDGET`) or the row budget (no `reason`);
+  - a resource this check did not cover (previous point);
+  - a change of state between the requests.
+
+  Checkpoints reduce the rows to verify, but use only ones you already trust and hold outside the journal database. Do not export a new one just to get past the limit.
+
+| Result | Meaning | Next step |
+|---|---|---|
+| `INVALID`, `UNVERIFIED_LEGACY` | a stored row does not verify; `failedVersion` is the first one | Treat the journal as damaged. Preserve it before changing anything |
+| `CHECKPOINT_MISMATCH` | the stored chain differs from your checkpoint at its version | History was replaced, or it is the wrong checkpoint. Check its origin |
+| `ROLLBACK`, `MISSING_RESOURCE` | the journal is older than your checkpoint, or lost the resource | The journal itself was probably restored; follow [journal database restore](retention-and-restore.md#journal-database-restore) |
+| `LIMIT_EXCEEDED` | not verified within the budget | Use a newer checkpoint if you already hold a trusted one outside the journal database, or [segmented verification](checkpoints.md#segmented-verification-td-24-first-checkpoint) |
 
 ## Snapshot context contract (report schema 2)
 

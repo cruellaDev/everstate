@@ -6,7 +6,7 @@ Development only, on loopback. Everstate records what your application tells it.
 
 ## 0. Prerequisites
 
-1. Follow `docs/quickstart.md` up to `provision-local.sh`, so the server is running on `127.0.0.1:8080`.
+1. Follow `docs/quickstart.md` up to `provision-local.sh`, so the server is running on `127.0.0.1:8080`. If you moved it to another port (quickstart, "Ports already in use"), export `BASE_URL` first.
 2. Put the printed key in `TOKEN` in your shell. The tutorial uses a fresh project.
 3. The customer database below is a second container. It is not the Everstate journal database and is never restored into it.
 
