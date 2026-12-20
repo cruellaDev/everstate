@@ -1,5 +1,13 @@
 # Project status
 
+2026-12-20 — TD-23 P2-5 resource identifiers (owner-approved limited Feature Freeze exception; branch `feat/td23-resource-identifiers`, not merged). Changes:
+- Tomcat passes `%2F` and `%5C` through, so Spring decodes each identifier segment once.
+- A raw `;` path parameter under `/v1` is 400 instead of silently addressing another resource.
+- Encoded separators in fixed segments are 404.
+- The SDK encodes `.` and no longer rejects dot segments.
+
+Every identifier append accepts is now addressable by every per-resource endpoint. Verified directly and through NGINX, including data written before the change. No schema, digest or data change. TD-24 → Verified (Core Alpha scope, PR #105). TD-23 stays Open apart from P2-5; TD-27 stays P1 Partial. Supply Chain is still BLOCKED.
+
 2026-12-17 — TD-24 scalable verification (owner-approved limited Feature Freeze exception; branch `feat/td24-scalable-verification`, not merged). Added: checkpoint-aware reconcile (opt-in `checkpoints`, per-resource basis, fail-closed with a problem `reason`), a verification time budget (409 `VERIFICATION_LIMIT_EXCEEDED`, `reason: TIME_BUDGET`, 5 s before the 30 s timeout, instead of 503 for slow verification) and `POST …/checkpoint/segment` (resumable segmented verification to a pinned target, basis `SEGMENTED_VERIFICATION`). The SDK gains verify/advance/segment and checkpoint-aware reconcile. Requests without the new fields keep their responses. Digest v1, schema, budgets and the timeout are unchanged. TD-24 and TD-27 stay Partial; Supply Chain still BLOCKED.
 
 2026-12-17 — TD-27 canonical number encoding (owner-approved limited Feature Freeze exception; branch `fix/td27-canonical-number`, not merged). Trailing zeros of large numbers are now stripped in one pass. Canonical bytes and digest v1 are unchanged: golden vectors from the old encoder, a 200,046-value differential test against the JDK and a PostgreSQL round trip all pass on old and new code. Local results: append of a 260 x `1e999` payload 130 → ~10 ms; reconcile of 300 such heads 503 (30 s) → 200 (2.5 s). 6,000 such rows in one type still time out (fail-closed 503), so TD-27 is P1 Partial, not resolved. Digest format, number limits, timeout code and project lock unchanged; Supply Chain still BLOCKED.

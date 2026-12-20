@@ -213,8 +213,13 @@ class EverstateClientTest {
         response = "{\"status\":\"FUTURE_STATUS\",\"checked\":0,\"headVersion\":null,\"failedVersion\":null,\"reason\":null,\"future\":true}";
         try (var client = EverstateClient.builder(uri(), key).build()) {
             assertEquals("FUTURE_STATUS", client.verify("type +", "한/국").status());
+            // Opaque ids (TD-23): dot segments, separators and ';' stay inside their segment.
+            client.verify(".", "..");
+            client.verify("a;b", "c\\d/../e");
         }
-        assertTrue(requests.getFirst().startsWith("/v1/journal/type%20%2B/%ED%95%9C%2F%EA%B5%AD/integrity"));
+        assertTrue(requests.get(0).startsWith("/v1/journal/type%20%2B/%ED%95%9C%2F%EA%B5%AD/integrity"));
+        assertTrue(requests.get(1).startsWith("/v1/journal/%2E/%2E%2E/integrity "), requests.get(1));
+        assertTrue(requests.get(2).startsWith("/v1/journal/a%3Bb/c%5Cd%2F%2E%2E%2Fe/integrity "), requests.get(2));
     }
     @Test void invalidOriginAndUnicodeNeverLeakCredentials() {
         for (String invalid : new String[]{"https://user:" + key + "@example.test", "https://example.test/?token=" + key,
@@ -226,7 +231,7 @@ class EverstateClientTest {
         assertFalse(builder.toString().contains(key));
         try (var client = builder.build()) {
             assertFalse(client.toString().contains(key));
-            for (String path : new String[]{"\u0000", "\uD800", "\uDC00", ".."})
+            for (String path : new String[]{"\u0000", "\uD800", "\uDC00", "", " ", "x".repeat(257)})
                 assertThrows(IllegalArgumentException.class, () -> client.verify("type", path));
         }
         assertTrue(requests.isEmpty());

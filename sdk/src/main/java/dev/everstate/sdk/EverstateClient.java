@@ -118,9 +118,14 @@ public final class EverstateClient implements AutoCloseable {
                     anchor.digest().equals(result.candidate().digest())));
     }
     private String resource(String type, String id) { return "/v1/journal/" + segment(type) + "/" + segment(id); }
+    /**
+     * Percent-encodes every byte except letters, digits, '-', '_' and '~'. '.' is encoded too, so an id such as "." or ".."
+     * is never sent as a dot segment that a client library or proxy could normalise; '/', '\\' and ';' stay inside the
+     * segment (TD-23).
+     */
     private static String segment(String value) {
         Objects.requireNonNull(value);
-        if (value.isBlank() || value.length() > 256 || value.equals(".") || value.equals(".."))
+        if (value.isBlank() || value.length() > 256)
             throw new IllegalArgumentException("Invalid resource path");
         StringBuilder encoded = new StringBuilder();
         for (int index = 0; index < value.length(); index++) {
@@ -132,7 +137,7 @@ public final class EverstateClient implements AutoCloseable {
         for (byte valueByte : value.getBytes(StandardCharsets.UTF_8)) {
             int unsigned = valueByte & 255;
             if ((unsigned >= 'a' && unsigned <= 'z') || (unsigned >= 'A' && unsigned <= 'Z') ||
-                (unsigned >= '0' && unsigned <= '9') || unsigned == '-' || unsigned == '_' || unsigned == '.' || unsigned == '~')
+                (unsigned >= '0' && unsigned <= '9') || unsigned == '-' || unsigned == '_' || unsigned == '~')
                 encoded.append((char) unsigned);
             else encoded.append('%').append(Character.toUpperCase(Character.forDigit(unsigned >> 4, 16)))
                 .append(Character.toUpperCase(Character.forDigit(unsigned & 15, 16)));
