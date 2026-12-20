@@ -12,7 +12,7 @@ There is no released version. Only the current development branch receives fixes
 
 Report vulnerabilities privately through **GitHub Private Vulnerability Reporting** ("Report a vulnerability" on this repository's Security tab). Do not put vulnerability details in public issues, pull requests or discussions.
 
-If that option is not shown on the repository yet, open a public issue that asks for a private contact channel, **without any vulnerability details**.
+Private Vulnerability Reporting was enabled on 2026-12-13, right after the repository became public, and confirmed through the GitHub API and the owner's view. A check from a signed-in non-owner account is still pending. If the option is not shown to you, open a public issue that asks for a private contact channel, **without any vulnerability details**.
 
 Include, where you can:
 - the affected commit or file, and the configuration (for example with or without the optional TLS proxy);

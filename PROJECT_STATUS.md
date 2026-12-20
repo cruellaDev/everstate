@@ -1,5 +1,14 @@
 # Project status
 
+2026-12-21 — Release packaging, Phase 1 (owner-approved; this PR). Packaging, licence files and the accuracy of existing checks only: no product, API, schema or Digest v1 change, no release, signing, tag or publication.
+- One version for server and SDK in the root `VERSION` file (`0.1.0-alpha-SNAPSHOT`; candidates use `0.1.0-alpha.N`). The server JAR records it as `Implementation-Version` and keeps its file name.
+- The server JAR embeds `LICENSE`, `NOTICE` and `THIRD-PARTY-NOTICES`; the SDK JAR embeds `LICENSE` and `NOTICE`; the SDK build generates a POM. The Docker build reads these files through a named build context.
+- The Supply Chain gate now also binds the server SBOM to the JAR digest and checks licence files, notice coverage of every bundled JAR, matching versions and the SDK POM.
+- A read-only check of the retained ARM64 evidence found that no earlier scan used the wrong architecture, so no platform check was added (`supply-chain.md`).
+- Legal readings stay open and are listed in `supply-chain.md`. Alpha Release Gate item 6 is not met.
+- Publication record, corrected in the affected documents: the source was published on 2026-12-13 with owner approval (`main` = `00a3ed1`); Private Vulnerability Reporting was enabled and confirmed by API; the non-owner reporter check is still open. PR #110 was merged into `integration/core-alpha` as `e5f3534` on 2026-12-21.
+- Supply Chain and the Alpha Release Gate stay BLOCKED; the feature freeze stays; Tier 2/3 not performed; TD-09 Partial; TD-12 Deferred.
+
 2026-12-21 — Policy and architecture alignment (owner-approved, docs only). It records decisions already made; no requirement is relaxed, the freeze is not lifted and no RC is selected.
 - The owner-approved limited freeze exceptions #103-#106 are listed with their scope, and RC criterion 1 now matches the changes the freeze allows (`core-alpha-feature-freeze.md`).
 - Signed provenance and consumer verification, already release gates in `supply-chain.md`, are now named in the Alpha Release Gate (`alpha-release-gates.md`). They are not met. No signing, workflow or distribution change is approved.
@@ -19,8 +28,8 @@
 Follow-up order decided by the owner on 2026-12-20; each step needs its own approval:
 1. Security patch: merged (PR #108).
 2. Remove Ryuk and the unused Alpine helper image: merged (PR #109).
-3. Policy and document alignment (entry of 2026-12-21 above): the limited freeze exceptions of PRs #103-#106, the RC wording, outdated status text, and the Rust review candidate (PROPOSED / NOT APPROVED FOR IMPLEMENTATION).
-4. Release artifacts and signed provenance. Signed provenance stays an Alpha release requirement.
+3. Policy and document alignment: merged (PR #110, `e5f3534`): the limited freeze exceptions of PRs #103-#106, the RC wording, outdated status text, and the Rust review candidate (PROPOSED / NOT APPROVED FOR IMPLEMENTATION).
+4. Release artifacts and signed provenance. Phase 1 (packaging and licence files) is the 2026-12-21 entry above; signing is a later, separately approved step. Signed provenance stays an Alpha release requirement.
 5. Upstream image refresh, then reassessment of the 31 gosu findings. They are NOT_AFFECTED candidates only; no exception is approved.
 
 2026-12-20 — Post-restore recovery validation and follow-up documentation (docs only). The validation ran locally on `67d9437` with synthetic data and real `pg_dump`/`pg_restore`: 54 of 56 checks passed at first. The 2 failures were wrong expectations in the test harness: they expected a row written after the backup, and never journaled, to survive the restore. The expectations were corrected and the affected checks rerun; they pass. No Core Alpha blocking defect found. Not verified: physical backup, PITR, replica promotion, writes continuing during snapshot capture, the recovery flow through NGINX/TLS or driven by the SDK (CI covers an SDK restore walkthrough), first-time users, and production-grade failure domains. It is not a release approval. Documentation added:

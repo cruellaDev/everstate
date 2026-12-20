@@ -5,12 +5,12 @@ import sys
 import tempfile
 
 
-def bind(path, version, artifact_hash):
+def bind(path, version, artifact_hash, name='everstate-sdk', kind='library'):
     document = json.loads(path.read_text())
     document.setdefault('metadata', {}).setdefault('component', {}).update({
-        'type': 'library', 'group': 'dev.everstate', 'name': 'everstate-sdk',
+        'type': kind, 'group': 'dev.everstate', 'name': name,
         'version': version, 'hashes': [{'alg': 'SHA-256', 'content': artifact_hash}],
-        'properties': [{'name': 'everstate:evidence', 'value': 'Packaged thin SDK JAR identity; not source vulnerability analysis'}],
+        'properties': [{'name': 'everstate:evidence', 'value': 'Packaged JAR identity; not source vulnerability analysis'}],
     })
     temporary = None
     try:
@@ -25,4 +25,4 @@ def bind(path, version, artifact_hash):
 
 
 if __name__ == '__main__':
-    bind(pathlib.Path(sys.argv[1]), sys.argv[2], sys.argv[3])
+    bind(pathlib.Path(sys.argv[1]), *sys.argv[2:])

@@ -5,6 +5,7 @@ import json
 import pathlib
 import re
 import sys
+import xml.etree.ElementTree as ElementTree
 import zipfile
 
 
@@ -47,7 +48,7 @@ def check(reports, exceptions_path):
         raise ValueError('Invalid SDK artifact path')
     if len(sdk_paths) != len(set(sdk_paths)) or not sdk_libraries:
         errors.append('Empty or duplicate SDK runtime inventory')
-    mandatory = {'server.jar', 'server.cdx.json', 'runtime-image.tar', 'image-inspect.json', 'scanner.json', 'external-images.json',
+    mandatory = {'server.jar', 'server.cdx.json', 'sdk.pom', 'runtime-image.tar', 'image-inspect.json', 'scanner.json', 'external-images.json',
                  'sdk-runtime-libraries.json', 'sdk.cdx.json'} | set(sdk_paths)
     missing_checksums = mandatory - manifest['sha256'].keys()
     if missing_checksums:
@@ -65,6 +66,8 @@ def check(reports, exceptions_path):
     with zipfile.ZipFile(reports / sdk_jar) as archive:
         if not any(name.endswith('.class') for name in archive.namelist()):
             errors.append('SDK artifact contains no compiled classes')
+        if not {'META-INF/LICENSE', 'META-INF/NOTICE'} <= set(archive.namelist()):
+            errors.append('SDK JAR lacks META-INF/LICENSE or META-INF/NOTICE')
     sdk_metadata = read_json(reports / 'sdk-runtime-libraries.json')
     sdk_inventory = [pathlib.PurePosixPath(library['file']).name for library in sdk_libraries]
     if (sdk_metadata.get('sdkJar') != pathlib.PurePosixPath(sdk_jar).name
@@ -87,6 +90,17 @@ def check(reports, exceptions_path):
     if (sdk_component.get('name') != 'everstate-sdk' or sdk_component.get('version') != sdk['version']
             or {'alg': 'SHA-256', 'content': actual_sdk_hash} not in sdk_hashes):
         errors.append('SDK SBOM lacks exact own artifact identity/hash')
+    # The POM is what a Maven consumer resolves: same coordinate and version, and only dependencies that were scanned.
+    pom = ElementTree.parse(reports / 'sdk.pom').getroot()
+    namespace = {'m': 'http://maven.apache.org/POM/4.0.0'}
+    pom_dependencies = {dependency.findtext('m:artifactId', '', namespace) + '-' + dependency.findtext('m:version', '', namespace) + '.jar'
+                        for dependency in pom.findall('m:dependencies/m:dependency', namespace)
+                        if dependency.findtext('m:scope', 'compile', namespace) in ('compile', 'runtime')}
+    if ((pom.findtext('m:groupId', '', namespace), pom.findtext('m:artifactId', '', namespace), pom.findtext('m:version', '', namespace))
+            != ('dev.everstate', 'everstate-sdk', sdk['version'])
+            or 'Apache License, Version 2.0' not in [name.text for name in pom.findall('m:licenses/m:license/m:name', namespace)]
+            or not pom_dependencies or not pom_dependencies <= set(sdk_inventory)):
+        errors.append('SDK POM does not match the SDK artifact, licence or scanned runtime libraries')
     sdk_components = sdk_sbom.get('components', [])
     sdk_component_jars = {component.get('name', '').split(':')[-1] + '-' + component.get('version', '') + '.jar'
                           for component in sdk_components}
@@ -101,11 +115,28 @@ def check(reports, exceptions_path):
     if actual_artifact_hash != artifact_hash:
         errors.append('Artifact subject does not match actual JAR bytes')
     with zipfile.ZipFile(reports / 'server.jar') as archive:
-        actual_inventory = sorted(pathlib.PurePosixPath(name).name for name in archive.namelist()
+        names = set(archive.namelist())
+        actual_inventory = sorted(pathlib.PurePosixPath(name).name for name in names
                                   if name.startswith('BOOT-INF/lib/') and name.endswith('.jar'))
+        attributes = dict(line.split(': ', 1) for line in archive.read('META-INF/MANIFEST.MF').decode().splitlines() if ': ' in line)
+        notices = archive.read('META-INF/THIRD-PARTY-NOTICES').decode() if 'META-INF/THIRD-PARTY-NOTICES' in names else ''
     if sorted(inventory) != actual_inventory:
         errors.append('Packaged inventory differs from actual JAR')
+    if not {'META-INF/LICENSE', 'META-INF/NOTICE', 'META-INF/THIRD-PARTY-NOTICES'} <= names:
+        errors.append('Server JAR lacks META-INF/LICENSE, NOTICE or THIRD-PARTY-NOTICES')
+    # Section 1 of the notices lists one "<file>.jar | ..." line per packaged library; a new or removed JAR must update it.
+    listed = set(re.findall(r'^(\S+\.jar) \| ', notices, re.MULTILINE))
+    if listed != set(actual_inventory):
+        errors.append('Third-party notices differ from packaged JARs: missing ' + ', '.join(sorted(set(actual_inventory) - listed))
+                      + '; not packaged ' + ', '.join(sorted(listed - set(actual_inventory))))
+    server_version = attributes.get('Implementation-Version')
+    if server_version != sdk['version']:
+        errors.append('Server JAR version differs from SDK version')
     sbom = read_json(reports / 'server.cdx.json')
+    server_component = sbom.get('metadata', {}).get('component', {})
+    if (server_component.get('name') != 'everstate-server' or server_component.get('version') != server_version
+            or {'alg': 'SHA-256', 'content': actual_artifact_hash} not in server_component.get('hashes', [])):
+        errors.append('Server SBOM lacks exact own artifact identity/hash')
     components = sbom.get('components', [])
     component_jars = {component.get('name', '').split(':')[-1] + '-' + component.get('version', '') + '.jar' for component in components}
     if not inventory or not components:
@@ -235,6 +266,6 @@ def check(reports, exceptions_path):
 if __name__ == '__main__':
     try:
         check(pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]))
-    except (OSError, ValueError, KeyError, TypeError, IndexError, zipfile.BadZipFile) as error:
+    except (OSError, ValueError, KeyError, TypeError, IndexError, zipfile.BadZipFile, ElementTree.ParseError) as error:
         print('Supply-chain gate failed: ' + str(error), file=sys.stderr)
         sys.exit(1)

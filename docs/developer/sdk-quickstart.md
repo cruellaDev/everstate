@@ -87,6 +87,7 @@ ls sdk/build/supply-chain/artifact
 `sdk/build/supply-chain/artifact` holds exactly what a Java application needs: the thin SDK JAR plus its locked, checksum-verified runtime dependencies. `sdk/build/supply-chain/runtime-libraries.json` lists them.
 - Put all four JARs on your application classpath, or copy them into a local repository you control.
 - A Kotlin application also needs its own `kotlin-stdlib`. The SDK itself has no Kotlin dependency.
+- `stageAudit` also generates the SDK's Maven POM at `sdk/build/publications/sdk/pom-default.xml` (`dev.everstate:everstate-sdk:<version>`, Apache-2.0, depends on `jackson-databind`). Put the JAR and this POM into a local Maven repository you control (`dev/everstate/everstate-sdk/<version>/everstate-sdk-<version>.jar` and `.pom`); Maven or Gradle then resolves the Jackson dependencies themselves. The version comes from the root `VERSION` file.
 - `sdk/build/example-libs` (from `writeExampleClasspath`) is the examples' classpath. It also contains Kotlin JARs that a Java application does not need.
 
 The SDK's Jackson line (2.x, `com.fasterxml.jackson`) is separate from the server's Jackson 3. If your application already uses Jackson 2, keep one version on the classpath, at least the SDK's locked version.

@@ -46,7 +46,7 @@ Trusted registrants, enforced authority/transition policies, agent public-key/ce
   - `integration/core-alpha` at `d4a2ba0`: 96 / 39 (hosted CI on PR head `f1491fc`, which has the same tree, 2026-12-21).
 - Known limits: [core-alpha-feature-freeze.md](docs/architecture/core-alpha-feature-freeze.md) §5–§6. Report vulnerabilities as described in [SECURITY.md](SECURITY.md).
 
-Publishing the source needs owner approval under the Publication Gate. The direction is an open-source core engine, without artificially restricting core safety features to paid tiers; possible commercialisation would centre on a managed cloud service, operational convenience and professional support. Editions, publication timing and business model are **undecided**. Main integration, an Alpha release and production use each have their own conditions; functional CI does not replace them.
+The source was published on 2026-12-13 under the Publication Gate, with owner approval (`main` at `00a3ed1`). The direction is an open-source core engine, without artificially restricting core safety features to paid tiers; possible commercialisation would centre on a managed cloud service, operational convenience and professional support. Editions, publication timing and business model are **undecided**. Main integration, an Alpha release and production use each have their own conditions; functional CI does not replace them.
 
 ## Start here
 
@@ -58,4 +58,4 @@ Publishing the source needs owner approval under the Publication Gate. The direc
 
 ## License
 
-Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE). `server/gradle/wrapper/gradle-wrapper.jar` and the `gradlew` scripts are part of Gradle and carry their own Apache-2.0 licence. Third-party notices for binaries and container images will accompany those artifacts when they are released (Alpha Release Gate).
+Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE). `server/gradle/wrapper/gradle-wrapper.jar` and the `gradlew` scripts are part of Gradle and carry their own Apache-2.0 licence. The server JAR carries `META-INF/LICENSE`, `NOTICE` and [`THIRD-PARTY-NOTICES`](THIRD-PARTY-NOTICES) for the libraries it bundles; the SDK JAR carries `LICENSE` and `NOTICE`, and its POM names the licence. No binary has been released yet. Container images are outside the first Alpha release scope.
