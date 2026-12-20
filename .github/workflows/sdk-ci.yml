@@ -18,6 +18,8 @@ jobs:
           persist-credentials: false
       - name: Record verified source
         run: python3 scripts/ci-source-evidence.py sdk --summary --out build/test-evidence/sdk/source.json
+      - name: Record image use
+        run: bash scripts/image-use.sh start
       - run: bash scripts/verify-wrapper.sh
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
@@ -59,3 +61,6 @@ jobs:
       - run: bash scripts/test-sdk-dependency-controls.sh
       - run: bash scripts/test-sdk-integration.sh
       - run: bash scripts/test-sdk-independent.sh
+      - name: Compare used images with the scanned inventory
+        if: always()
+        run: bash scripts/image-use.sh check

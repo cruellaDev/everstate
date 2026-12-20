@@ -11,12 +11,16 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-24.04
+    env:
+      IMAGE_USE_DIR: build/test-evidence/server
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - name: Record verified source
         run: python3 scripts/ci-source-evidence.py server --summary --out build/test-evidence/server/source.json
+      - name: Record image use
+        run: bash scripts/image-use.sh start
       - run: bash scripts/verify-wrapper.sh
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
@@ -35,6 +39,12 @@ jobs:
         run: rm -rf ~/.gradle/wrapper/dists
       - run: ./gradlew --no-daemon test
         working-directory: server
+      - name: Compare used images with the scanned inventory
+        if: always()
+        run: bash scripts/image-use.sh check
+      - name: Check that no test container is left
+        if: always()
+        run: bash scripts/clean-test-containers.sh --check
       - name: Summarize test results
         if: always()
         env:
@@ -70,6 +80,8 @@ jobs:
           persist-credentials: false
       - name: Record verified source
         run: python3 scripts/ci-source-evidence.py boot-upgrade --summary --baseline work/boot35
+      - name: Record image use
+        run: bash scripts/image-use.sh start
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
           distribution: temurin
@@ -98,3 +110,6 @@ jobs:
         env:
           OLD_SERVER_JAR: work/boot35/server/build/libs/everstate-server.jar
           NEW_SERVER_JAR: server/build/libs/everstate-server.jar
+      - name: Compare used images with the scanned inventory
+        if: always()
+        run: bash scripts/image-use.sh check

@@ -548,5 +548,127 @@ class SupplyChainPolicyTest(unittest.TestCase):
                 self.documents[name] = original
 
 
+class ImageInventoryTest(unittest.TestCase):
+    """The scan scope must follow the images that are really referenced and used (Ryuk/tiny image removal)."""
+    ryuk = 'testcontainers/' + 'ryuk:0.12.0'
+    digest = '@sha256:' + 'a' * 64
+    properties = 'server/src/test/resources/testcontainers.properties'
+    gradle = 'server/build.gradle.kts'
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = pathlib.Path(temporary.name)
+        self.script = pathlib.Path(__file__).with_name('image-inventory.py')
+        source = self.script.parent.parent
+        subprocess.run(['git', 'init', '-q', str(self.root)], check=True)
+        for name in subprocess.check_output(['git', 'ls-files', '-co', '--exclude-standard'], cwd=source, text=True).splitlines():
+            if (source / name).is_file() and not name.startswith(('docs/', 'server/src/main/')):
+                (self.root / name).parent.mkdir(parents=True, exist_ok=True)
+                (self.root / name).write_bytes((source / name).read_bytes())
+
+    def edit(self, name, old, new):
+        text = (self.root / name).read_text()
+        self.assertIn(old, text)
+        (self.root / name).write_text(text.replace(old, new))
+
+    def add(self, name, text):
+        (self.root / name).parent.mkdir(parents=True, exist_ok=True)
+        (self.root / name).write_text(text)
+
+    def run_inventory(self, *arguments):
+        return subprocess.run([sys.executable, str(self.script), str(self.root), *arguments], capture_output=True, text=True)
+
+    def references(self):
+        result = self.run_inventory()
+        self.assertEqual(0, result.returncode, result.stderr)
+        return json.loads(result.stdout)
+
+    def assert_rejected(self, message, *arguments):
+        result = self.run_inventory(*arguments)
+        self.assertEqual(1, result.returncode, result.stdout)
+        self.assertIn(message, result.stderr)
+
+    def used(self, *lines):
+        self.add('build/used.txt', '\n'.join(lines) + '\n')
+        return '--used', str(self.root / 'build/used.txt')
+
+    def test_repository_images_are_inventoried_without_helpers(self):
+        self.assertEqual(['aquasec/trivy:0.77.0', 'eclipse-temurin:21-jdk', 'eclipse-temurin:21-jre', 'nginx:1.30-alpine',
+                          'postgres:17-alpine'], [reference.split('@')[0] for reference in self.references()])
+
+    def test_restored_helper_images_are_scanned_again(self):
+        self.edit(self.properties, 'RYUK-IS-DISABLED', self.ryuk + self.digest)
+        self.edit(self.properties, 'TINYIMAGE-IS-DISABLED', 'alpine:3.23' + self.digest)
+        self.assertLessEqual({self.ryuk + self.digest, 'alpine:3.23' + self.digest}, set(self.references()))
+
+    def test_helper_image_without_digest_is_rejected(self):
+        self.edit(self.properties, 'RYUK-IS-DISABLED', self.ryuk)
+        self.assert_rejected('exact SHA-256 digest')
+
+    def test_changed_disabled_marker_is_rejected(self):
+        self.edit(self.properties, 'TINYIMAGE-IS-DISABLED', 'alpine')
+        self.assert_rejected('exact SHA-256 digest')
+
+    def test_missing_helper_settings_are_rejected(self):
+        # Testcontainers would use its built-in default images.
+        (self.root / self.properties).write_text('')
+        self.assert_rejected('ryuk.container.image must be set')
+        self.assert_rejected('tinyimage.container.image must be set')
+
+    def test_missing_or_false_disable_setting_is_rejected(self):
+        line = 'environment("TESTCONTAINERS_' + 'RYUK_DISABLED", "true")'
+        for replacement in ('', '// ' + line, line.replace('true', 'false')):
+            with self.subTest(replacement=replacement):
+                original = (self.root / self.gradle).read_text()
+                self.edit(self.gradle, line, replacement)
+                self.assert_rejected('Ryuk is marked disabled but not disabled')
+                (self.root / self.gradle).write_text(original)
+
+    def test_environment_override_is_rejected(self):
+        for name in ('.github/workflows/server-ci.yml', 'scripts/smoke-test.sh'):
+            with self.subTest(name=name):
+                original = (self.root / name).read_text()
+                (self.root / name).write_text(original + '\n# TESTCONTAINERS_' + 'RYUK_CONTAINER_IMAGE=x\n')
+                self.assert_rejected('helper image override in ' + name)
+                (self.root / name).write_text(original)
+
+    def test_testcontainers_in_another_module_needs_the_same_settings(self):
+        self.edit('sdk/build.gradle.kts', 'dependencies {', 'dependencies {\n    testImplementation("org.testcontainers:testcontainers:2.0.5")')
+        self.assert_rejected('ryuk.container.image must be set to RYUK-IS-DISABLED for sdk/build.gradle.kts')
+
+    def test_new_references_are_found_or_rejected(self):
+        image = 'example.invalid/new:1'
+        for name, text in (('server/src/test/kotlin/everstate/NewTest.kt', 'val c = GenericContainer("%s")'),
+                           ('server/src/test/kotlin/everstate/NewTest.kt', 'DockerImageName.parse("%s")'),
+                           ('tests/new/compose.yaml', 'services:\n  x:\n    image: %s\n'),
+                           ('tests/new/Dockerfile', 'FROM --platform=linux/amd64 %s\n'),
+                           ('.github/workflows/new.yml', 'steps:\n  - uses: docker://%s\n')):
+            with self.subTest(text=text):
+                self.add(name, text % (image + self.digest))
+                self.assertIn(image + self.digest, self.references())
+                self.add(name, text % image)
+                self.assert_rejected('exact SHA-256 digest: ' + image)
+                (self.root / name).unlink()
+        self.add('scripts/new.sh', 'docker run ' + self.ryuk + '\n')
+        self.assert_rejected('Ryuk image reference without an exact digest')
+
+    def test_recorded_use_must_match_inventory(self):
+        postgres = next(reference for reference in self.references() if reference.startswith('postgres'))
+        accepted = ('container create ' + postgres, 'image pull ' + postgres, 'container create everstate-smoke-1-server',
+                    'container create everstate-migrate', 'container create everstate-supply-audit:1-2', 'image create sha256:' + 'b' * 64)
+        result = self.run_inventory(*self.used(*accepted))
+        self.assertEqual(0, result.returncode, result.stderr)
+        for line in ('container create ' + self.ryuk + self.digest, 'container create ' + self.ryuk, 'container create alpine:3.23',
+                     'image pull ' + self.ryuk, 'container create postgres:17-alpine', 'container create <no value>', 'container create',
+                     'container create sha256:' + 'b' * 64, 'container create everstate-other'):
+            with self.subTest(line=line):
+                self.assert_rejected('outside the scanned inventory: ' + line, *self.used(*accepted, line))
+
+    def test_empty_recording_is_not_evidence(self):
+        self.assert_rejected('not evidence of non-use', *self.used())
+        self.assert_rejected('not evidence of non-use', *self.used('container create everstate-server'))
+
+
 if __name__ == '__main__':
     unittest.main()

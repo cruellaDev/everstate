@@ -20,6 +20,8 @@ jobs:
           persist-credentials: false
       - name: Record verified source
         run: python3 scripts/ci-source-evidence.py browser --summary
+      - name: Record image use
+        run: bash scripts/image-use.sh start
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '22.23.5'
@@ -58,3 +60,6 @@ jobs:
           trap 'docker compose -f compose.yaml -f compose.app.yaml -f compose.proxy.yaml down -v; rm -rf "$TLS_CERT_DIR"' EXIT
           openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost -addext 'subjectAltName=IP:127.0.0.1' -keyout "$TLS_CERT_DIR/key.pem" -out "$TLS_CERT_DIR/cert.pem"
           bash scripts/test-local-proxy.sh
+      - name: Compare used images with the scanned inventory
+        if: always()
+        run: bash scripts/image-use.sh check
