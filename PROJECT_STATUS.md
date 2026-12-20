@@ -1,17 +1,25 @@
 # Project status
 
-2026-12-21 — Ryuk and the unused Alpine helper image removed (owner-approved; PR #109). Only tests, scripts, CI and documents change; the product, API, schema and Digest v1 do not.
+2026-12-21 — Policy and architecture alignment (owner-approved, docs only). It records decisions already made; no requirement is relaxed, the freeze is not lifted and no RC is selected.
+- The owner-approved limited freeze exceptions #103-#106 are listed with their scope, and RC criterion 1 now matches the changes the freeze allows (`core-alpha-feature-freeze.md`).
+- Signed provenance and consumer verification, already release gates in `supply-chain.md`, are now named in the Alpha Release Gate (`alpha-release-gates.md`). They are not met. No signing, workflow or distribution change is approved.
+- A possible use of Rust is recorded as a review candidate for after the Core Alpha release, PROPOSED / NOT APPROVED FOR IMPLEMENTATION (`system-design.md`).
+- Current state: `integration/core-alpha` is `d4a2ba0`; `main` is still `00a3ed1` with its own results (109 / 45, hosted 2026-12-13). Supply Chain and the Alpha Release Gate stay BLOCKED; the feature freeze stays; Tier 2/3 not performed; TD-09 Partial; TD-12 Deferred.
+
+2026-12-21 — Ryuk and the unused Alpine helper image removed (owner-approved; PR #109, merged into `integration/core-alpha` as `d4a2ba0` on 2026-12-21). Only tests, scripts, CI and documents change; the product, API, schema and Digest v1 do not.
 - Server tests run without Ryuk. Containers carry the process, host and run that own them. If a test JVM is killed, a container and its volume can remain; `scripts/clean-test-containers.sh` removes only what a dead run of this project left.
 - The scan inventory now follows every image reference in the repository, and each CI job fails if Docker ran an image outside it. An image built in the job must match by image ID, not only by name, and an incomplete recording fails. Ryuk or Alpine would be scanned again, or rejected, if they came back.
-- Local runs on ARM64 used neither image. The removal from the scan scope counts as verified only after the hosted runs of the pull request confirm it; the finding comparison with the 179 / 55 baseline is recorded there.
+- Neither image was used in the local ARM64 runs or in any of the 7 hosted jobs on `f1491fc`, judged by the containers Docker created and the images it pulled. The smaller scan scope is therefore verified.
+- Supply Chain: 179 occurrences / 55 IDs in 11 scan scopes (`8f7d626`, PR #108) → 96 / 39 in 9 scopes (`f1491fc`, hosted 2026-12-21, same tree as `d4a2ba0`). The 83 removed findings all belong to the two images. Nothing was added, and no exception was registered.
+- Review coverage: Codex Code Review on `f1491fc` found no major issues. An additional automated commit security review of `f1491fc` did not complete (HTTP 429), so it is not evidence. CVE-2026-155441 stays unconfirmed.
 - Details and limits: `docs/architecture/supply-chain.md`. Supply Chain and the Alpha Release Gate stay BLOCKED by the remaining images; the feature freeze stays; Tier 2/3 not performed; TD-12 Deferred.
 
 2026-12-20 — Security patch (owner-approved; PR #108, merged into `integration/core-alpha` as `f8e169d` on 2026-12-21): Spring Boot 4.2.0 → 4.2.1 (Framework 7.1.1), server Jackson 3.1.8 → 3.1.10, SDK Jackson 2.21.9 → 2.21.10. Boot 4.2.1 manages Tomcat 11.0.30 and pgjdbc 42.7.15, so those two overrides are removed and the versions stay the same. CVE-2026-142547 (Medium) affected the server: a 2 MB authenticated request took about 800 ms instead of about 30 ms, and takes about 30 ms after the patch, with the same response. API, Digest v1, schema, transactions and admission are unchanged. Details: `docs/security/2026-12-20-boot-jackson-patch.md`. Supply Chain and the Alpha Release Gate stay BLOCKED; the feature freeze stays; Tier 2/3 not performed.
 
 Follow-up order decided by the owner on 2026-12-20; each step needs its own approval:
 1. Security patch: merged (PR #108).
-2. Remove Ryuk and the unused Alpine helper image (entry of 2026-12-21 above). Both stay in the scan scope until every execution path is shown not to use them.
-3. Policy and document alignment: the limited freeze exceptions of PRs #103-#106, the RC wording, outdated status text, and the Rust review candidate (PROPOSED / NOT APPROVED FOR IMPLEMENTATION).
+2. Remove Ryuk and the unused Alpine helper image: merged (PR #109).
+3. Policy and document alignment (entry of 2026-12-21 above): the limited freeze exceptions of PRs #103-#106, the RC wording, outdated status text, and the Rust review candidate (PROPOSED / NOT APPROVED FOR IMPLEMENTATION).
 4. Release artifacts and signed provenance. Signed provenance stays an Alpha release requirement.
 5. Upstream image refresh, then reassessment of the 31 gosu findings. They are NOT_AFFECTED candidates only; no exception is approved.
 

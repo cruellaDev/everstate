@@ -12,9 +12,22 @@ After the freeze, only these changes may land on `integration/core-alpha`: secur
 
 Changes made under the freeze (2026-12-08): Tomcat 11.0.29 (#80), pgjdbc 42.7.15 (#81), PostgreSQL image digest refresh (#82), the upstream-advisory review procedure (#83), the initial-checkpoint analysis (#84), the independent-audit plan (#85) and the adoption rehearsal (#86). None adds a product feature.
 
+### Owner-approved limited exceptions
+
+The owner approved four changes as limited exceptions to the freeze, before each merge. The approvals are recorded in the pull requests, in `PROJECT_STATUS.md` and, for #105, in ADR 0003. This list brings them together (2026-12-21); it approves nothing new.
+
+| PR | Merged as | Approved scope | Unchanged |
+|---|---|---|---|
+| #103 Reconciliation memory | `05e284a`, 2026-12-17 | Reconcile streams head rows and integrity batches instead of holding all payloads in memory | API, statuses, result order, budgets, limits |
+| #104 Canonical number encoding (TD-27) | `b6dc72e`, 2026-12-17 | Trailing zeros of large numbers are removed in one step | Canonical bytes, Digest v1, number limits |
+| #105 Scalable verification (TD-24) | `d8caf98`, 2026-12-18 | Optional `checkpoints` on reconcile, a verification time budget, `checkpoint/segment`, and the matching SDK methods | Digest v1, schema, row budget, 30 s timeout |
+| #106 Resource identifiers (TD-23 P2-5) | `67d9437`, 2026-12-20 | Every identifier that append accepts can be addressed; a raw `;` under `/v1` is 400; the SDK encodes `.` | Digest v1, schema, stored data |
+
+#105 and #106 change the API or the SDK. They are part of the Core Alpha feature set only to the extent listed here. The exceptions do not lift the freeze, do not move its declaration SHA (`c984fdd`) and are not a precedent: any further product capability, API operation or data-format change needs its own explicit owner approval.
+
 ## 1. Feature-freeze completion criteria
 
-The Core Alpha feature set is the following. After the freeze, nothing is added, only fixes for findings against it.
+The Core Alpha feature set is the following. After the freeze, nothing is added except the limited exceptions listed in section 0; only the kinds of change that section 0 allows may land.
 
 | Area | Included | Reference |
 |---|---|---|
@@ -44,7 +57,7 @@ These classifications use only evidence already recorded in `TECHNICAL_DEBT.md`.
 
 | Item | Why it cannot be deferred | Exit |
 |---|---|---|
-| TD-09 supply-chain gate | Inherited external-image findings keep Supply Chain CI red: 121 occurrences / 51 IDs at `1ea6272` (when this section was written), 107 / 50 at `8fac17e`, 119 / 51 at `8a04c85` (2026-12-11). No risk acceptance is approved | Gate green from upstream fixes, or evidence-based NOT_AFFECTED exceptions under ADR 0002 (accepted 2026-12-08). A risk-acceptance record does not make the gate green |
+| TD-09 supply-chain gate | Inherited external-image findings keep Supply Chain CI red: 121 occurrences / 51 IDs at `1ea6272` (when this section was written), 107 / 50 at `8fac17e`, 119 / 51 at `8a04c85` (2026-12-11), 96 / 39 at `f1491fc` (2026-12-21). No risk acceptance is approved | Gate green from upstream fixes, or evidence-based NOT_AFFECTED exceptions under ADR 0002 (accepted 2026-12-08). A risk-acceptance record does not make the gate green |
 | TD-10 security boundary | P0. No human or third-party security audit, and no Security-focused Review has been executed (Codex Security Review is unavailable on the current plan; the policy is tool-neutral since 2026-12-11) | Alpha part: Tier 2 Security-focused Review on the RC candidate, per `docs/security/security-review-policy-proposal.md`. Production part (operational controls) is required by the Production Readiness Gate |
 | TD-07 independent review and owner approval (**Production**) | Agent reviews are not independent review | Tier 3 human or third-party review and owner approval, before the Production Readiness Gate (moved from release, 2026-12-12; not completed) |
 | Newer upstream security releases (runtime-support.md) | Tomcat 11.0.29 fixes 10 CVEs listed as affecting our 11.0.27 (4 Important). pgjdbc 42.7.15 is a security release | Adopt through the supply-chain process, or an evidenced per-CVE applicability analysis. Owner decision |
@@ -137,7 +150,7 @@ An auditor engagement and repository access are not approved. The proposed scope
 
 A commit on `integration/core-alpha` may be named RC only when all of the following hold.
 
-1. The feature freeze (section 1) has been declared on it, or on an ancestor with only fix commits after it.
+1. The feature freeze (section 1) has been declared on it, or on an ancestor, and every change after the declaration is either of a kind that section 0 allows (security, defect, compatibility and operational-stability fixes, verification, documentation) or one of the limited exceptions listed there, within its approved scope. *(Wording corrected 2026-12-21 from "only fix commits after it", which did not match section 0. No new kind of change is allowed.)*
 2. Every CI lane is green on that exact SHA, **including Supply Chain**. A red gate is not overridden; see TD-09's exit.
 3. A code review (for example Codex Code Review) and **an executed Security-focused Review** meeting `docs/security/security-review-policy-proposal.md` are completed on that SHA. Critical and High findings are FIXED or evidenced NOT_AFFECTED; other findings are dispositioned under that policy. *(Changed 2026-12-11 from "an executed Codex Security Review" by owner approval of the tool-neutral policy; the requirement is not weakened.)*
 4. Local ARM64 evidence exists for the same SHA.
@@ -150,11 +163,11 @@ An Alpha release additionally requires owner release approval (`alpha-release-ga
 
 | Item | Classification | Evidence and what remains |
 |---|---|---|
-| TD-09 supply chain | **Release-required, open** | The PostgreSQL refresh (#82) resolved 14 occurrences and introduced 0, leaving 107 unwaived occurrences / 50 IDs from external images at `8fac17e`. At `8a04c85` (2026-12-11, hosted) the count is 119 / 51: the 12 added occurrences are CVE-2026-136270 (glibc 2.43-2ubuntu2.7 in the Temurin base images, newly reported by the scanner database; the rebuilt official Temurin tags still ship 2.43-2ubuntu2.7). The gate is still red. Tomcat/pgjdbc CVEs are not detected by Trivy; they are tracked by the advisory procedure (#83). Gates are not relaxed and no exception is added |
+| TD-09 supply chain | **Release-required, open** | The PostgreSQL refresh (#82) resolved 14 occurrences and introduced 0, leaving 107 unwaived occurrences / 50 IDs from external images at `8fac17e`. At `8a04c85` (2026-12-11, hosted) the count is 119 / 51: the 12 added occurrences are CVE-2026-136270 (glibc 2.43-2ubuntu2.7 in the Temurin base images, newly reported by the scanner database; the rebuilt official Temurin tags still ship 2.43-2ubuntu2.7). The gate is still red. *2026-12-21: 96 / 39 at `f1491fc` (PR #109, same tree as `d4a2ba0`); still red.* Tomcat/pgjdbc CVEs are not detected by Trivy; they are tracked by the advisory procedure (#83). Gates are not relaxed and no exception is added |
 | TD-10 security boundary | **Release-required, open** | No Security Review has executed: Codex Security Review is unavailable on the current plan, and no new paid workspace is approved. The tool-neutral policy was approved 2026-12-11 (`docs/security/security-review-policy-proposal.md`); no Security-focused Review has been executed |
 | TD-07 independent review and owner approval | **Production-required, open** (Alpha-required until 2026-12-12) | Only agent reviews exist. The audit plan (#85) defines the scope; no contract or access is granted |
 | TD-21 admission/ingress | **Documented limit** | Per-project share, body-receipt deadline and timeouts are fixed. Several projects together can still fill one instance's global permits |
-| TD-24 initial checkpoint | **Deferrable, documented limit** (#84) | The existing API cannot produce a trusted first checkpoint past 10,000 versions. Rule: export a checkpoint before 10,000 versions. Becomes release-required only if the owner expects importing longer histories. 2026-12-17: segmented verification (TD-24) now provides a weaker, multi-snapshot path; the early-export rule stays |
-| TD-25 runtime/security releases | **Resolved for pgjdbc/SDK Jackson/Tomcat 11.0.30; residual open** | 2026-12-10: SDK Jackson 2.21.9 (#88), pgjdbc 42.7.15. Tomcat 11.0.30 (#89, fixes CVE-2026-133325): held 2026-12-10 for the SBOM-coverage failure; the 2026-12-11 Trivy Java DB indexes the 11.0.30 JARs and coverage passes on 5a413b8 (hosted, 2026-12-12; the rebased head needs its own run). Still open with no upstream fix: Tomcat CVE-2026-95517 (code absent from the JAR), pgjdbc GHSA-hcjv-f5jh-r55v (Low), and Jackson items listed only for unreleased 2.21.10/3.1.10. Spring: 0 of 458 official advisories affect our versions (#91) |
+| TD-24 initial checkpoint | **Deferrable, documented limit** (#84) | The existing API cannot produce a trusted first checkpoint past 10,000 versions. Rule: export a checkpoint before 10,000 versions. Becomes release-required only if the owner expects importing longer histories. 2026-12-17: segmented verification (TD-24) now provides a weaker, multi-snapshot path; the early-export rule stays. TD-24 is Verified for the Core Alpha scope (PR #105) |
+| TD-25 runtime/security releases | **Resolved for pgjdbc/SDK Jackson/Tomcat 11.0.30; residual open** | 2026-12-10: SDK Jackson 2.21.9 (#88), pgjdbc 42.7.15. Tomcat 11.0.30 (#89, fixes CVE-2026-133325): held 2026-12-10 for the SBOM-coverage failure; the 2026-12-11 Trivy Java DB indexes the 11.0.30 JARs and coverage passes on 5a413b8 (hosted, 2026-12-12; the rebased head needs its own run). Still open with no upstream fix: Tomcat CVE-2026-95517 (code absent from the JAR), pgjdbc GHSA-hcjv-f5jh-r55v (Low), and Jackson items listed only for unreleased 2.21.10/3.1.10. Spring: 0 of 458 official advisories affect our versions (#91). *2026-12-21: Jackson 2.21.10/3.1.10 and Spring Boot 4.2.1 adopted (#108); the Tomcat and pgjdbc items stay open* |
 
 Blockers stay open until their exit conditions are met with evidence. No item is closed, and no risk is accepted, without the owner.

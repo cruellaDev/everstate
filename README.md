@@ -41,7 +41,9 @@ Trusted registrants, enforced authority/transition policies, agent public-key/ce
 
 - No official release and no published binaries or container images.
 - Security-focused Review (Tier 2): **not performed**. Independent Security and Architecture Assessment (Tier 3): **not performed**.
-- Supply Chain gate: **BLOCKED**. 109 unwaived HIGH/CRITICAL occurrences / 45 IDs on `8888576` (hosted CI, 2026-12-12), all in third-party images and tools; see [release gates](docs/architecture/alpha-release-gates.md).
+- Supply Chain gate: **BLOCKED**. Unwaived HIGH/CRITICAL findings, all in third-party images and tools; see [release gates](docs/architecture/alpha-release-gates.md). The two results below have different scan scopes and scanner data, so their difference is not a measure of progress.
+  - `main` at `00a3ed1`: 109 occurrences / 45 IDs (hosted CI, 2026-12-13).
+  - `integration/core-alpha` at `d4a2ba0`: 96 / 39 (hosted CI on PR head `f1491fc`, which has the same tree, 2026-12-21).
 - Known limits: [core-alpha-feature-freeze.md](docs/architecture/core-alpha-feature-freeze.md) §5–§6. Report vulnerabilities as described in [SECURITY.md](SECURITY.md).
 
 Publishing the source needs owner approval under the Publication Gate. The direction is an open-source core engine, without artificially restricting core safety features to paid tiers; possible commercialisation would centre on a managed cloud service, operational convenience and professional support. Editions, publication timing and business model are **undecided**. Main integration, an Alpha release and production use each have their own conditions; functional CI does not replace them.
