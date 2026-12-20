@@ -50,10 +50,13 @@ Since 2026-12-21 the Testcontainers helper images Ryuk 0.12.0 and Alpine 3.23 (t
 - **Inventory:** `scripts/image-inventory.py` collects every exact image reference. An image reference without a digest in a Dockerfile, YAML file or test fails the scan. A helper image that comes back is scanned again.
 - **Helper settings:** Testcontainers would otherwise start its built-in defaults. `server/build.gradle.kts` disables Ryuk for every Gradle test run, also when the shell sets the variable to `false`. `testcontainers.properties` replaces both helper names with values that do not exist. A run without the Gradle setting (for example a plain IDE test runner) fails and starts no helper. If either setting is missing or changed, or a helper override appears elsewhere, the inventory fails.
 - **Actual use:** `scripts/image-use.sh` records container creation and image pulls from the Docker daemon. Every CI job runs it and fails if an image outside the inventory was used. Containers started from a cached image are recorded too. A recording without any inventoried container also fails.
+- **Images built here:** the name of a local image is not enough. A container that runs one must have the ID of an image that a build finished during the same recording. A retagged, loaded or older image with an allowed name fails.
+- **Complete recording:** one event stream must deliver both a start marker and an end marker (two empty volumes with unique names). Recording starts before the job uses Docker. A recorder or event stream that stops early fails the check, and events up to the end marker are included.
+- **Negative controls:** `scripts/test-supply-chain-policy.py` checks the rules; `scripts/test-image-use.sh` tries them against a real Docker daemon in Supply Chain CI.
 - **Limits:**
   - The tiny image would be needed to run the server tests from inside a container, or for file mounts that Testcontainers checks. Neither is used or supported.
   - The inventory does not parse image names without a digest in shell commands, except Ryuk. The recorded use covers those.
-  - Images that BuildKit fetches for a build create no container event. They come from the Dockerfile and are inventoried there.
+  - Images that BuildKit fetches for a build create no container event. They come from the Dockerfile and are inventoried there. The build check proves that an image was built during the recording, not from which Dockerfile.
 
 ## Test container cleanup
 

@@ -16,7 +16,7 @@ import sys
 EXACT = r'[a-z0-9][a-z0-9._/:-]*@sha256:[a-f0-9]{64}(?![a-f0-9])'
 DISABLED = {'ryuk.container.image': 'RYUK-IS-DISABLED', 'tinyimage.container.image': 'TINYIMAGE-IS-DISABLED'}
 DISABLE_LINE = re.compile(r'^\s*environment\("TESTCONTAINERS_RYUK_DISABLED", "true"\)$', re.M)
-# Images built here from inventoried base images: Compose server builds and the audited runtime image.
+# Names of images built here: Compose server builds and the audited runtime image. The image ID must match a build too.
 LOCAL_BUILD = re.compile(r'everstate(-[a-z0-9-]+)?-(server|migrate)(:latest)?|everstate-supply-audit:\d+-\d+')
 
 
@@ -71,22 +71,30 @@ def inventory(root, scanner=None):
 
 
 def check_use(references, lines):
-    """Compares `container create IMAGE` and `image pull IMAGE` records with the inventory."""
-    pulled = set(references)
-    for reference in references:
-        tagged, digest = reference.split('@')
-        pulled |= {tagged, re.sub(r':[^/:]+$', '', tagged) + '@' + digest}
-    errors, created = [], 0
-    for line in filter(None, lines):
-        if re.fullmatch(r'image create sha256:[a-f0-9]{64}', line):
-            continue  # A finished local build. Running it creates a container, which is checked.
-        _, kind, image = (line.split(maxsplit=2) + ['', ''])[:3]
-        image = re.sub(r'^(docker\.io/)?(library/)?', '', image)
-        known = image in (references if kind == 'create' else pulled)
-        created += kind == 'create' and known
-        if not known and not (kind == 'create' and LOCAL_BUILD.fullmatch(image)):
-            errors.append('Image used outside the scanned inventory: ' + line)
-    if not created:
+    """Compares the record of image-use.sh with the inventory.
+
+    start | container create IMAGE_ID NAME | image create IMAGE_ID (a finished local build) | image pull REFERENCE | end
+    """
+    if len(lines) < 2 or lines[0] != 'start' or lines[-1] != 'end':
+        return ['Incomplete image record: the start or end marker is missing']
+    pulled = {re.sub(r'(:[^/:@]+)?@', '@', reference) for reference in references} | set(references)
+    errors, built, scanned = [], set(), 0
+    for line in lines[1:-1]:
+        action, subject = ' '.join(line.split()[:2]), line.split(maxsplit=2)[2:]
+        if action == 'image create' and subject:
+            built.add(subject[0])
+            continue
+        image_id, _, name = subject[0].partition(' ') if action == 'container create' and subject else ('', '', '')
+        name = re.sub(r'^(docker\.io/)?(library/)?', '', name or ''.join(subject))
+        if action == 'container create' and name in references:
+            scanned += 1
+        elif action == 'container create' and LOCAL_BUILD.fullmatch(name):
+            # The name alone proves nothing: the container must run an image built while recording.
+            if not re.fullmatch(r'sha256:[a-f0-9]{64}', image_id) or image_id not in built:
+                errors.append(f'Local image was not built in this run: {name} ({image_id})')
+        elif action != 'image pull' or name not in pulled:
+            errors.append(f'Image used outside the scanned inventory: {name} ({line})')
+    if not scanned:
         errors.append('No inventoried container was recorded: this is not evidence of non-use')
     return errors
 

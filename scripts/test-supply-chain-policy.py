@@ -655,19 +655,36 @@ class ImageInventoryTest(unittest.TestCase):
 
     def test_recorded_use_must_match_inventory(self):
         postgres = next(reference for reference in self.references() if reference.startswith('postgres'))
-        accepted = ('container create ' + postgres, 'image pull ' + postgres, 'container create everstate-smoke-1-server',
-                    'container create everstate-migrate', 'container create everstate-supply-audit:1-2', 'image create sha256:' + 'b' * 64)
-        result = self.run_inventory(*self.used(*accepted))
+        built, other = 'sha256:' + 'b' * 64, 'sha256:' + 'c' * 64
+        accepted = ('container create unknown ' + postgres, 'image pull postgres@' + postgres.split('@')[1], 'image create ' + built,
+                    'container create %s everstate-smoke-1-server' % built, 'container create %s everstate-migrate' % built,
+                    'container create %s everstate-supply-audit:1-2' % built)
+        result = self.run_inventory(*self.used('start', *accepted, 'end'))
         self.assertEqual(0, result.returncode, result.stderr)
-        for line in ('container create ' + self.ryuk + self.digest, 'container create ' + self.ryuk, 'container create alpine:3.23',
-                     'image pull ' + self.ryuk, 'container create postgres:17-alpine', 'container create <no value>', 'container create',
-                     'container create sha256:' + 'b' * 64, 'container create everstate-other'):
-            with self.subTest(line=line):
-                self.assert_rejected('outside the scanned inventory: ' + line, *self.used(*accepted, line))
+        for image in (self.ryuk + self.digest, self.ryuk, 'alpine:3.23', 'postgres:17-alpine', '<no value>', '', built, 'everstate-other'):
+            for line in ('container create %s %s' % (built, image), 'image pull ' + image):
+                with self.subTest(line=line):
+                    self.assert_rejected('outside the scanned inventory', *self.used('start', *accepted, line, 'end'))
+        for image_id in (other, 'unknown', postgres.split('@')[1]):
+            with self.subTest(image_id=image_id):
+                self.assert_rejected('Local image was not built in this run: everstate-server',
+                                     *self.used('start', *accepted, 'container create %s everstate-server' % image_id, 'end'))
+        # A build that finishes after the container was created does not explain it.
+        self.assert_rejected('Local image was not built in this run', *self.used(
+            'start', accepted[0], 'container create %s everstate-server' % other, 'image create ' + other, 'end'))
 
-    def test_empty_recording_is_not_evidence(self):
-        self.assert_rejected('not evidence of non-use', *self.used())
-        self.assert_rejected('not evidence of non-use', *self.used('container create everstate-server'))
+    def test_incomplete_recording_is_rejected(self):
+        postgres = 'container create unknown ' + next(reference for reference in self.references() if reference.startswith('postgres'))
+        for lines in ((), ('start',), ('end',), (postgres,), ('start', postgres), (postgres, 'end'), ('end', postgres, 'start')):
+            with self.subTest(lines=lines):
+                self.assert_rejected('Incomplete image record', *self.used(*lines))
+        self.assert_rejected('outside the scanned inventory', *self.used('start', postgres, 'end', 'start', postgres, 'end'))
+
+    def test_recording_without_scanned_image_is_not_evidence(self):
+        built = 'sha256:' + 'b' * 64
+        self.assert_rejected('not evidence of non-use', *self.used('start', 'end'))
+        self.assert_rejected('not evidence of non-use', *self.used(
+            'start', 'image create ' + built, 'container create %s everstate-server' % built, 'end'))
 
 
 if __name__ == '__main__':

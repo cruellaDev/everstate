@@ -44,10 +44,11 @@ docker build --platform "$platform" -t "$image" server
 container=$(docker create --platform "$platform" "$image")
 docker cp "$container:/app/server.jar" "$temporary/artifact/server.jar"
 cp "$temporary/artifact/server.jar" "$reports/server.jar"
-docker rm "$container" >/dev/null
-container=''
 docker image inspect "$image" > "$reports/image-inspect.json"
 docker image save --output "$reports/runtime-image.tar" "$image"
+# Kept until here so image-use.sh can read the image ID of the container.
+docker rm "$container" >/dev/null
+container=''
 trivy rootfs --no-progress --scanners vuln --list-all-pkgs --ignorefile /dev/null \
   --format json --output /reports/artifact.json /artifact
 trivy rootfs --no-progress --scanners vuln --ignorefile /dev/null \

@@ -1,8 +1,8 @@
 # Project status
 
-2026-12-21 — Ryuk and the unused Alpine helper image removed (owner-approved; branch `chore/remove-ryuk-alpine`, not merged). Only tests, scripts, CI and documents change; the product, API, schema and Digest v1 do not.
+2026-12-21 — Ryuk and the unused Alpine helper image removed (owner-approved; PR #109). Only tests, scripts, CI and documents change; the product, API, schema and Digest v1 do not.
 - Server tests run without Ryuk. Containers carry the process, host and run that own them. If a test JVM is killed, a container and its volume can remain; `scripts/clean-test-containers.sh` removes only what a dead run of this project left.
-- The scan inventory now follows every image reference in the repository, and each CI job fails if Docker ran an image outside it. Ryuk or Alpine would be scanned again, or rejected, if they came back.
+- The scan inventory now follows every image reference in the repository, and each CI job fails if Docker ran an image outside it. An image built in the job must match by image ID, not only by name, and an incomplete recording fails. Ryuk or Alpine would be scanned again, or rejected, if they came back.
 - Local runs on ARM64 used neither image. The removal from the scan scope counts as verified only after the hosted runs of the pull request confirm it; the finding comparison with the 179 / 55 baseline is recorded there.
 - Details and limits: `docs/architecture/supply-chain.md`. Supply Chain and the Alpha Release Gate stay BLOCKED by the remaining images; the feature freeze stays; Tier 2/3 not performed; TD-12 Deferred.
 
