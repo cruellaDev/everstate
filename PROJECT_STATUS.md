@@ -9,6 +9,8 @@
 
 The entries for PRs #103-#106 below now state their merges. `main` is still `00a3ed1`. Supply Chain and the Alpha Release Gate stay BLOCKED; the feature freeze stays; Tier 2/3 not performed.
 
+Unconfirmed: the Supply Chain run on `ebdc693` logged a scanner warning that it could not get vulnerability details for CVE-2026-155441 (an image based on Alpine 3.25.0). The cause, severity and applicability are not established, and the finding count does not include it. To be checked in the next regular Supply Chain run.
+
 2026-12-20 — TD-23 P2-5 resource identifiers (owner-approved limited Feature Freeze exception; PR #106, merged into `integration/core-alpha` as `67d9437` on 2026-12-20). Changes:
 - Tomcat passes `%2F` and `%5C` through, so Spring decodes each identifier segment once.
 - A raw `;` path parameter under `/v1` is 400 instead of silently addressing another resource.
