@@ -96,3 +96,8 @@ These rules restated the limit as it stood on 2026-12-10 (TD-24, ADR 0003, `init
    - Use segmented verification from genesis (above) to obtain a first candidate, store it externally, then roll forward with `advance`.
    - Its basis is `SEGMENTED_VERIFICATION`, not full verification. It also inherits the genesis limit: it does not show that the history was genuine before the run.
    - Exporting early (rule 1) still gives the stronger single-snapshot basis.
+7. **Run a full verification periodically, not only suffix checks (2026-12-20).**
+   - Why: `verify`, `advance` and reconcile with `checkpoints` never re-hash rows before the checkpoint. If you only roll forward, an old row edited with its stored digests left intact stays unnoticed, however often you check.
+   - How: `POST …/checkpoint/compare` with your stored checkpoint. It re-hashes the whole chain in one snapshot **and** checks it against your external evidence; expect `MATCH` or `MATCH_EXTENDED`. `GET …/integrity` re-hashes the chain but has no external evidence to compare it with.
+   - When: on a schedule you choose, before you discard older checkpoints, and after any restore or administrator access to the journal database. Everstate does not schedule it.
+   - Beyond 10,000 versions neither call can finish. Re-run segmented verification from genesis and compare its candidates with the checkpoints you hold; its basis stays weaker (rule 6).
