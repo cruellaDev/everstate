@@ -21,7 +21,7 @@ An append records a claim, not proof of external execution.
 **Behaviour, since 2026-12-20:**
 - `%2F` and `%5C` are part of the identifier. Before this change they were a Tomcat HTML 400.
 - A raw `;` anywhere under `/v1` is `400 INVALID_REQUEST`. Before this change it was stripped as a path parameter, so `a;b` silently addressed resource `a`. Send it as `%3B`.
-- An encoded separator in a fixed segment (`/v1%2Fjournal/...`) is `404 NOT_FOUND`, answered before authentication.
+- An encoded separator in the `v1` or `journal` segment (`/v1%2Fjournal/...`) is `404 NOT_FOUND`, answered before authentication. In a later fixed segment (`.../integrity%2Fx`, `/v1/journal/reconcile%2Freport`) it matches no route: `401` without valid credentials, `404 NOT_FOUND` with them.
 - Malformed or non-UTF-8 percent encoding is 400.
 - Raw `\` is 400. A raw `/` inside an identifier is a path separator, so it addresses a different route.
 
