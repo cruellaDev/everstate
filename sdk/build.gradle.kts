@@ -1,8 +1,14 @@
 import java.io.File
 
-plugins { `java-library` }
+plugins {
+    `java-library`
+    `maven-publish`
+}
 group = "dev.everstate"
-version = "0.1.0-alpha-SNAPSHOT"
+// Shared with the server: release candidates are 0.1.0-alpha.N, development builds 0.1.0-alpha-SNAPSHOT.
+version = file("../VERSION").readText().trim().also {
+    require(Regex("""\d+\.\d+\.\d+-alpha(\.[1-9]\d*|-SNAPSHOT)""").matches(it)) { "Invalid VERSION: $it" }
+}
 java { toolchain { languageVersion.set(JavaLanguageVersion.of(21)) } }
 dependencyLocking {
     lockAllConfigurations()
@@ -22,11 +28,37 @@ tasks.withType<AbstractArchiveTask>().configureEach {
     isPreserveFileTimestamps = false
     isReproducibleFileOrder = true
 }
+tasks.jar {
+    val legal = listOf("../LICENSE", "../NOTICE").map { file(it) }
+    inputs.files(legal)
+    doFirst { legal.forEach { require(it.isFile) { "Missing licence file: $it" } } }
+    metaInf { from(legal) }
+}
+// POM only: no repository is configured, so nothing can be published from this build.
+publishing {
+    publications {
+        create<MavenPublication>("sdk") {
+            from(components["java"])
+            pom {
+                name.set("Everstate JVM SDK")
+                description.set("Java 21 client for the Everstate journal API.")
+                url.set("https://github.com/cruellaDev/everstate")
+                licenses {
+                    license {
+                        name.set("Apache License, Version 2.0")
+                        url.set("https://www.apache.org/licenses/LICENSE-2.0.txt")
+                    }
+                }
+                scm { url.set("https://github.com/cruellaDev/everstate") }
+            }
+        }
+    }
+}
 tasks.register("resolveLockedDependencies") {
     doLast { configurations.filter { it.isCanBeResolved }.forEach { it.resolve() } }
 }
 tasks.register<Sync>("stageAudit") {
-    dependsOn(tasks.jar)
+    dependsOn(tasks.jar, "generatePomFileForSdkPublication")
     into(layout.buildDirectory.dir("supply-chain/artifact"))
     from(tasks.jar)
     from(configurations.runtimeClasspath)

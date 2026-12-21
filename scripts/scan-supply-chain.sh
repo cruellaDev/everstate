@@ -25,6 +25,7 @@ mkdir -p "$reports/sdk-artifact"
 find "$reports/sdk-artifact" -maxdepth 1 -type f -name '*.jar' -delete
 cp "$temporary/sdk-artifact/"*.jar "$reports/sdk-artifact/"
 cp sdk/build/supply-chain/runtime-libraries.json "$reports/sdk-runtime-libraries.json"
+cp sdk/build/publications/sdk/pom-default.xml "$reports/sdk.pom"
 trivy() {
   docker run --rm --platform "$platform" \
     -e TRIVY_DISABLE_TELEMETRY=true \
@@ -40,7 +41,7 @@ trivy fs --no-progress --scanners vuln --include-dev-deps --list-all-pkgs --igno
   --skip-dirs /source/server/.gradle --skip-dirs /source/tests/browser/node_modules \
   --skip-dirs /source/sdk/build --skip-dirs /source/sdk/.gradle --skip-dirs /source/sdk/.kotlin \
   --skip-dirs /source/work --format json --output /reports/source.json /source
-docker build --platform "$platform" -t "$image" server
+docker build --platform "$platform" --build-context legal=. -t "$image" server
 container=$(docker create --platform "$platform" "$image")
 docker cp "$container:/app/server.jar" "$temporary/artifact/server.jar"
 cp "$temporary/artifact/server.jar" "$reports/server.jar"
@@ -99,7 +100,11 @@ sdk_hash = digest(reports / sdk_jar)
 sdk_sbom_path = reports / 'sdk.cdx.json'
 subprocess.run([sys.executable, str(root / 'scripts/bind-sdk-sbom.py'), str(sdk_sbom_path),
                 sdk_inventory['version'], sdk_hash], check=True)
-files = ['server.jar', 'server.cdx.json', 'runtime-image.tar', 'image-inspect.json', 'scanner.json', 'external-images.json',
+with zipfile.ZipFile(artifact) as archive:
+    attributes = dict(line.split(': ', 1) for line in archive.read('META-INF/MANIFEST.MF').decode().splitlines() if ': ' in line)
+subprocess.run([sys.executable, str(root / 'scripts/bind-sdk-sbom.py'), str(reports / 'server.cdx.json'),
+                attributes.get('Implementation-Version', ''), digest(artifact), 'everstate-server', 'application'], check=True)
+files = ['server.jar', 'server.cdx.json', 'sdk.pom', 'runtime-image.tar', 'image-inspect.json', 'scanner.json', 'external-images.json',
          'sdk-runtime-libraries.json', 'sdk.cdx.json', sdk_jar] + [entry['file'] for entry in sdk_libraries] + [scan['file'] for scan in scans]
 with zipfile.ZipFile(artifact) as archive:
     inventory = sorted(pathlib.PurePosixPath(name).name for name in archive.namelist() if name.startswith('BOOT-INF/lib/') and name.endswith('.jar'))

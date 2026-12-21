@@ -64,6 +64,18 @@ class SupplyChainPolicyTest(unittest.TestCase):
             ] + [{'scope': 'external:' + self.external, 'file': 'external-0.json'}],
         }
         self.exceptions = []
+        self.server_meta = {
+            'META-INF/MANIFEST.MF': 'Manifest-Version: 1.0\nImplementation-Version: 0.1.0-alpha-SNAPSHOT\n',
+            'META-INF/LICENSE': 'licence', 'META-INF/NOTICE': 'notice',
+            'META-INF/THIRD-PARTY-NOTICES': ''.join(name + ' | coordinate | licence | location\n'
+                                                    for name in self.manifest['artifactLibraries']),
+        }
+        self.sdk_meta = {'META-INF/LICENSE': 'licence', 'META-INF/NOTICE': 'notice'}
+        self.pom = ('<project xmlns="http://maven.apache.org/POM/4.0.0"><groupId>dev.everstate</groupId>'
+                    '<artifactId>everstate-sdk</artifactId><version>0.1.0-alpha-SNAPSHOT</version>'
+                    '<licenses><license><name>Apache License, Version 2.0</name></license></licenses>'
+                    '<dependencies><dependency><groupId>com.fasterxml.jackson.core</groupId><artifactId>jackson-databind</artifactId>'
+                    '<version>2.21.7</version><scope>compile</scope></dependency></dependencies></project>')
 
     def image_report(self):
         return {
@@ -103,6 +115,8 @@ class SupplyChainPolicyTest(unittest.TestCase):
         sdk_bytes = io.BytesIO()
         with zipfile.ZipFile(sdk_bytes, 'w') as archive:
             archive.writestr(zipfile.ZipInfo('dev/everstate/sdk/Fixture.class'), b'fixture')
+            for name, text in self.sdk_meta.items():
+                archive.writestr(zipfile.ZipInfo(name), text)
         for name in [self.sdk_name] + self.sdk_libraries:
             (sdk_directory / name).write_bytes(sdk_bytes.getvalue())
         sdk_hash = hashlib.sha256(sdk_bytes.getvalue()).hexdigest()
@@ -113,11 +127,16 @@ class SupplyChainPolicyTest(unittest.TestCase):
         self.documents['sdk.cdx.json']['metadata'] = {'component': {
             'name': 'everstate-sdk', 'version': '0.1.0-alpha-SNAPSHOT', 'hashes': [{'alg': 'SHA-256', 'content': sdk_hash}],
         }}
+        self.documents['server.cdx.json']['metadata'] = {'component': {
+            'name': 'everstate-server', 'version': '0.1.0-alpha-SNAPSHOT',
+            'hashes': [{'alg': 'SHA-256', 'content': self.manifest['artifactSha256']}],
+        }}
         for name, document in self.documents.items():
             (self.reports / name).write_text(json.dumps(document), encoding='utf-8')
+        (self.reports / 'sdk.pom').write_text(self.pom, encoding='utf-8')
         self.manifest['sha256'] = {
             name: hashlib.sha256((self.reports / name).read_bytes()).hexdigest()
-            for name in self.documents
+            for name in list(self.documents) + ['sdk.pom']
         }
         self.manifest['sha256']['server.jar'] = self.manifest['artifactSha256']
         self.manifest['sha256'].update({'sdk-artifact/' + name: sdk_hash for name in [self.sdk_name] + self.sdk_libraries})
@@ -132,7 +151,56 @@ class SupplyChainPolicyTest(unittest.TestCase):
         with zipfile.ZipFile(output, 'w') as archive:
             for name in self.manifest['artifactLibraries']:
                 archive.writestr(zipfile.ZipInfo('BOOT-INF/lib/' + name), b'fixture')
+            for name, text in self.server_meta.items():
+                archive.writestr(zipfile.ZipInfo(name), text)
         return output.getvalue()
+
+    def test_server_jar_requires_licence_files_and_complete_notices(self):
+        notices = self.server_meta['META-INF/THIRD-PARTY-NOTICES']
+        for name in ('META-INF/LICENSE', 'META-INF/NOTICE', 'META-INF/THIRD-PARTY-NOTICES'):
+            with self.subTest(name=name):
+                text = self.server_meta.pop(name)
+                self.write_evidence()
+                self.assert_rejected('Server JAR lacks META-INF/LICENSE, NOTICE or THIRD-PARTY-NOTICES')
+                self.server_meta[name] = text
+        self.server_meta['META-INF/THIRD-PARTY-NOTICES'] = notices.split('\n', 1)[1]
+        self.write_evidence()
+        self.assert_rejected('Third-party notices differ from packaged JARs: missing spring-boot-3.5.16.jar')
+        self.server_meta['META-INF/THIRD-PARTY-NOTICES'] = notices + 'removed-1.0.jar | coordinate | licence | location\n'
+        self.write_evidence()
+        self.assert_rejected('not packaged removed-1.0.jar')
+
+    def test_server_version_and_sbom_are_bound_to_the_jar(self):
+        self.server_meta['META-INF/MANIFEST.MF'] = 'Manifest-Version: 1.0\nImplementation-Version: 0.1.0-alpha.1\n'
+        self.write_evidence()
+        self.assert_rejected('Server JAR version differs from SDK version')
+        self.setUp()
+        self.write_evidence()
+        self.documents['server.cdx.json']['metadata']['component']['hashes'] = [{'alg': 'SHA-256', 'content': 'a' * 64}]
+        path = self.reports / 'server.cdx.json'
+        path.write_text(json.dumps(self.documents['server.cdx.json']))
+        self.manifest['sha256']['server.cdx.json'] = hashlib.sha256(path.read_bytes()).hexdigest()
+        self.write_manifest()
+        self.assert_rejected('Server SBOM lacks exact own artifact identity/hash')
+
+    def test_sdk_jar_requires_licence_files(self):
+        del self.sdk_meta['META-INF/NOTICE']
+        self.write_evidence()
+        self.assert_rejected('SDK JAR lacks META-INF/LICENSE or META-INF/NOTICE')
+
+    def test_sdk_pom_is_bound_to_artifact_and_scanned_libraries(self):
+        original = self.pom
+        for old, new in (('0.1.0-alpha-SNAPSHOT', '0.1.0-alpha.1'), ('<version>2.21.7</version>', '<version>2.21.8</version>'),
+                         ('Apache License, Version 2.0', 'Other'), ('<scope>compile</scope>', '<scope>test</scope>')):
+            with self.subTest(old=old):
+                self.pom = original.replace(old, new)
+                self.write_evidence()
+                self.assert_rejected('SDK POM does not match the SDK artifact')
+        self.pom = original
+        self.write_evidence()
+        del self.manifest['sha256']['sdk.pom']
+        self.write_manifest()
+        self.assert_rejected('Mandatory evidence absent from checksums: sdk.pom')
 
     def run_gate(self):
         return subprocess.run(

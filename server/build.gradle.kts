@@ -18,6 +18,10 @@ dependencyLocking {
     lockMode.set(LockMode.STRICT)
 }
 kotlin { jvmToolchain(21) }
+// Shared with the SDK: release candidates are 0.1.0-alpha.N, development builds 0.1.0-alpha-SNAPSHOT.
+val everstateVersion = file("../VERSION").readText().trim().also {
+    require(Regex("""\d+\.\d+\.\d+-alpha(\.[1-9]\d*|-SNAPSHOT)""").matches(it)) { "Invalid VERSION: $it" }
+}
 // Jackson 3.1.10: CVE-2026-142546, CVE-2026-142547, CVE-2026-150521 (GHSA, 2026-12-14). Boot 4.2.1 manages 3.1.9.
 // Remove when a Boot patch manages this or a newer version.
 extra["jackson-bom.version"] = "3.1.10"
@@ -41,6 +45,15 @@ tasks.test {
 tasks.withType<AbstractArchiveTask>().configureEach {
     isPreserveFileTimestamps = false
     isReproducibleFileOrder = true
+}
+
+// The file name stays everstate-server.jar; the version is in the manifest.
+tasks.bootJar {
+    val legal = listOf("../LICENSE", "../NOTICE", "../THIRD-PARTY-NOTICES").map { file(it) }
+    inputs.files(legal)
+    doFirst { legal.forEach { require(it.isFile) { "Missing licence file: $it" } } }
+    manifest { attributes("Implementation-Version" to everstateVersion) }
+    metaInf { from(legal) }
 }
 
 tasks.register("resolveLockedDependencies") {

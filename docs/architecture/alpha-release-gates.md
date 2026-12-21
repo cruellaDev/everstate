@@ -5,6 +5,8 @@
 Three gates replace the single release gate. Each gate grants only what it names. **Moving a verification to a later gate changes when it is required. It does not complete that verification, and it does not give the same assurance.** Every rule not listed here is unchanged: feature freeze, exact-head verification, the fail-closed supply-chain gate and its ADR 0002 scope, the Critical/High rule, severity classification, and reviewer qualification and independence.
 
 ### Publication Gate: source visibility only
+Record: met and used on 2026-12-13. With owner approval the repository was made public at 22:30:43 KST on `main` = `integration/core-alpha` = `00a3ed1`. Private Vulnerability Reporting was enabled right after (API: enabled; confirmed in the owner's view); a check from a non-owner reporter account is still open. Evidence is kept outside the repository.
+
 Grants: making the source repository public. It does **not** grant a release, a version tag, binaries or container images, or support for production use.
 
 Requires:
@@ -31,6 +33,7 @@ Requires:
 4. Critical/High findings FIXED or evidenced NOT_AFFECTED only. Medium findings follow the existing policy.
 5. Release notes stating the verified scope and its limits, including whether a Tier 3 Independent Assessment covers that SHA and its artifacts (and which), or that none has been performed.
 6. Licence obligations of each released artifact met and reviewed: for the server JAR, the third-party NOTICE files and licence texts of the bundled libraries and the EPL-2.0 source-availability terms; for container images, also the GPL/LGPL obligations of the OS packages; for the SDK, licence metadata in its POM. A source link alone is not assumed to satisfy GPL/LGPL/EPL obligations.
+   Status 2026-12-21: **not met.** The server JAR now embeds `LICENSE`, `NOTICE` and `THIRD-PARTY-NOTICES` (licence and notice for each bundled library, the EPL-2.0 text and source locations), and the Supply Chain gate fails when a bundled JAR is missing from that file. The SDK JAR embeds `LICENSE` and `NOTICE`, and its POM names Apache-2.0. Open: the legal reading of these files, listed in `supply-chain.md` ("Licence obligations"). Container images are outside the first Alpha scope (owner decision 2026-12-21), so their GPL/LGPL review is not started.
 7. Signed provenance for every released artifact, and a documented way for consumers to verify it (see below).
 8. Owner release approval.
 
@@ -48,7 +51,8 @@ Tier 3 is not an Alpha release requirement.
 | Consumer verification | That the downloaded file matches a valid attestation from the expected signer, repository and commit | Anything, if the consumer skips the check | None |
 
 - **The released files are the verified files.** The artifact that is scanned, reviewed in Tier 2, attested and published must have one and the same digest. A rebuilt file with a different digest is a different artifact and needs its own verification.
-- **No tool is prescribed.** GitHub Artifact Attestations are one candidate. The choice, the signing identity, the workflow permissions and the distribution channel each need owner approval; none is approved yet.
+- **Chosen tool (owner, 2026-12-21):** GitHub Artifact Attestations, issued after full technical verification and owner approval and before Tier 2, on the same digest given to Tier 2. Signing is neither RC selection nor release approval. The signing job runs apart from pull-request CI, with its own permissions. The signing workflow, those permissions and any attestation still need separate approval; none exists yet.
+- **Channel (owner, 2026-12-21):** GitHub Releases only, with Immutable Releases enabled before the first release. GHCR and Maven Central are on hold.
 
 ### Production Readiness Gate
 Required before Everstate officially supports production use or declares v1.0 stability. It may be brought forward when real customer data or a supported production pilot needs it.
@@ -79,7 +83,7 @@ Requires:
   5. no new security finding and no security regression against the recorded baseline.
 - A Supply Chain red caused only by those known unresolved HIGH/CRITICAL findings may accompany the merge when conditions 1–5 are met. A scan failure or error, missing or empty evidence, an SBOM-coverage error, an undetermined result, a new security finding, or exposure of unapproved security material blocks it. The red result is never changed to a pass and the lane is never removed.
 - After the merge, the push run on the final `main` SHA is the direct verification that Publication Gate item 6 needs, judged by the same rules: findings-only red is recorded and disclosed; a failed functional lane, any other Supply Chain error, or any other unmet Publication Gate requirement means the repository is not published.
-- Branch protection and rulesets are not available on the private repository's plan (HTTP 403, 2026-12-12), so none exists to bypass. Branch protection and required checks after publication are a separate owner decision. Main integration conditions are not the Alpha Release Gate and are not combined with it.
+- On 2026-12-12 branch protection and rulesets were not available on the then-private repository's plan (HTTP 403). Since publication the ruleset "Protect core branches" blocks deletion and non-fast-forward updates of `main` and `integration/core-alpha`, with no bypass. It requires no reviews or status checks; required checks stay a separate owner decision. Main integration conditions are not the Alpha Release Gate and are not combined with it.
 
 ### Exact-head evidence (owner-approved 2026-12-12)
 - Pull-request CI keeps verifying GitHub's synthetic merge of the PR head into its base. Each lane records the verified source with `scripts/ci-source-evidence.py`: repository, event, PR head and base (pull requests only), the checked-out commit and its tree (from git after checkout, not from the event payload), its parents, workflow, job, run ID and attempt, and the runner image. Server and JVM SDK store it as `source.json` in their test-results artifact, whose ID and SHA-256 digest go into the job summary. The JUnit `summary.json` names the tested checkout. The Supply Chain manifest carries the same record next to its artifact digests, scanner and Trivy DB metadata and image digests, and the gate fails without it, when a hosted record lacks its run identity, when the checkout is not the event commit, or when a pull-request record is not a two-parent merge with the PR head as second parent. The payload base is recorded, not enforced: GitHub's merge can sit on a newer base.

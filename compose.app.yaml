@@ -1,6 +1,9 @@
 services:
   migrate:
-    build: ./server
+    build:
+      context: ./server
+      additional_contexts:
+        legal: .
     command: ["migrate"]
     environment:
       DATABASE_URL: jdbc:postgresql://journal-db:5432/everstate
@@ -17,7 +20,10 @@ services:
     cap_drop:
       - ALL
   server:
-    build: ./server
+    build:
+      context: ./server
+      additional_contexts:
+        legal: .
     environment:
       DATABASE_URL: jdbc:postgresql://journal-db:5432/everstate
       DATABASE_USER: everstate_runtime
