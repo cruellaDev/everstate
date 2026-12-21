@@ -8,6 +8,7 @@ copy_project() {
   mkdir -p "$1"
   cp "$root/sdk/"{build.gradle.kts,settings.gradle.kts,gradle.lockfile} "$1/"
   cp -R "$root/sdk/gradle" "$1/gradle"
+  cp "$root/VERSION" "$1/../VERSION"
 }
 "$root/server/gradlew" -p "$root/sdk" --no-daemon resolveLockedDependencies
 copy_project "$temporary/lock"
