@@ -112,6 +112,8 @@ Reports are under `server/build/supply-chain/` (ignored generated output). `mani
 
 This unsigned manifest associates locally observed artifacts and reports, but is neither authenticated provenance nor a verified SLSA level. No bit-for-bit reproducibility, container signature, Sigstore/Cosign identity, GitHub Artifact Attestation or signed release is claimed. A malicious builder could forge all local hashes. Signed hosted provenance and consumer-side verification are release gates (Alpha Release Gate item 7 in `alpha-release-gates.md`, which also defines the terms) needing an approved signing workflow and its permissions (GitHub Artifact Attestations chosen 2026-12-21, not yet set up), not a reason to enable write/id-token permissions now.
 
+**Baselines.** 96 unwaived HIGH/CRITICAL occurrences / 39 IDs in 9 scopes (`f1491fc`, Trivy DB of 2026-12-20) became 90 / 38 (`aff0fdb`, same tree as `b658063`, DB of 2026-12-21; ARM64 locally and AMD64 hosted gave the same list). The 6 occurrences that left are all CVE-2026-97047, which the newer database rates MEDIUM instead of HIGH. The finding is still present. This is a reclassification, not a fix and not a NOT_AFFECTED decision. Nothing was added.
+
 ## Release packaging and licence obligations (2026-12-21)
 
 First Alpha scope (owner decision 2026-12-21): the server JAR, the SDK JAR and its POM, licence files, SBOMs, checksums, signed provenance and release notes, published only as GitHub Release assets. Container images are not released in the first Alpha; the Docker and Compose paths and their scans stay.
@@ -131,6 +133,37 @@ First Alpha scope (owner decision 2026-12-21): the server JAR, the SDK JAR and i
 An SBOM or a source link alone is not treated as meeting any of these obligations.
 
 **Trivy platform check (read-only, 2026-12-21).** A multi-platform OCI layout passed to `trivy image --input` with `--platform linux/arm64` was found to scan the amd64 image without a warning during the release design. The existing pipeline does not use that input: it scans a single-platform image saved by `docker image save` after `docker build --platform`, and pulls external images by digest with `--platform`. All five retained local ARM64 evidence sets (`e45abc5`, `00a3ed1`, `8f7d626`, `c6c6b70`, `f1491fc`) were checked: every runtime and external report records config architecture arm64 and arm64/aarch64/all/noarch packages, and every external image ID equals the registry's linux/arm64 config digest. No earlier ARM64 result scanned another architecture, so this change adds no platform check. Hosted AMD64 raw reports are not retained, so the same check could not be made for them. The multi-platform behaviour is not filed upstream: the documented meaning of `--platform` with `--input` and a minimal reproduction are not yet confirmed. A future release workflow that scans a multi-platform archive must split it per platform and compare the scanned image ID with the intended platform.
+
+## Release candidate: build once, verify the same files (2026-12-22)
+
+Phase 2 of release engineering implements Build → Preserve → Verify. Review, Attest and Release are not implemented. **No hosted candidate run has been made**, and each one needs its own owner approval. Normal development CI, `docker build` and Compose are unchanged.
+
+| Step | Where | What it does |
+|---|---|---|
+| Build | `scripts/build-candidate.sh` | Builds the server JAR, SDK JAR and POM once, makes component-only SBOMs from those JARs, writes `SHA256SUMS` and `candidate.json` |
+| Preserve | `.github/workflows/release-candidate.yml` | Uploads the directory as one Actions artifact and passes on its ID, archive digest and the SHA-256 of `candidate.json` as job outputs |
+| Verify | `scripts/verify-candidate.sh`, once per platform | Checks the files, scans them in the full ADR 0002 scope, runs the image health test and the independent SDK consumer, writes `verification-linux-<arch>.json` |
+| Join | `candidate.py conclude` | Needs one record per platform for the same candidate and run; writes `verification.json` |
+
+- **No rebuild.** In candidate mode `scan-supply-chain.sh` runs no Gradle build. The runtime image takes the fixed JAR through a named build context that replaces the Dockerfile stage `build`, and the JAR is read back from the image archive and compared.
+- **Two kinds of record.** `candidate.json` is written once, before verification, and never changed. It holds source commit, checkout and tree, workflow and run, version, and name, role, size and SHA-256 of each file, and which SBOM describes which JAR. It lists the names of the expected verification records, not their digests. Verification records name the SHA-256 of `candidate.json`. References go one way, and no file contains its own digest.
+- **Expected values come from outside.** `candidate.py check` needs the digest, commit, tree, version, run ID, run attempt and repository from job outputs, the checkout or a reviewer's notes. A directory whose files all agree with each other is still rejected when its `candidate.json` is another one. Missing, additional or linked files are rejected.
+- **Everything is unsigned.** The files show what belongs together, not who made it. Whoever controls the build can write any value. Authenticity needs the signed attestation of a later phase.
+- **Versions.** A hosted candidate needs `0.1.0-alpha.N` in `VERSION`. `0.1.0-alpha-SNAPSHOT` is refused there; a build outside GitHub Actions is marked `local-rehearsal`.
+
+**Digests are different things.** The JAR SHA-256 is the same on all platforms. For the image each record keeps apart the archive checksum, OCI index digest (absent when the store writes none), platform manifest digest and config digest, all recomputed from the archive bytes. Docker's image ID is the index digest in the containerd image store and the config digest in the classic one, so it is recorded but not used as identity. The runtime report must name the config digest of the saved image. Every external report must name the pinned index digest and the intended architecture. The image is test evidence and is not a released file.
+
+**Outcomes.** `PASSED`, `BLOCKED_BY_FINDINGS` (exit 3: every check complete, unwaived HIGH/CRITICAL findings remain) and `VERIFICATION_FAILED` (exit 1: any other gate error, missing or unreadable evidence, wrong digest, source or platform, failed functional check). `check-supply-chain.py` writes `gate-result.json` with errors and findings apart; its rules and its own exit code are unchanged. In the workflow a verify job is red only for a failed verification. The `conclude` job is red as long as findings are open, so a blocked candidate never gives a green run.
+
+**Workflow boundary.** Only `workflow_dispatch`, only on `main`, `contents: read`, pinned actions, no secrets, no restored cache. Pull requests and forks cannot start it. The person who starts it must give the approved commit and version, and confirm that uploading unreleased files is approved. Someone with write access could dispatch an edited copy of the workflow from another branch. Such a run cannot be prevented inside the file, so a reviewer and the later signing step must check the workflow path and `refs/heads/main`.
+
+**Artifacts.** About 31 MB per candidate and under 100 KB of records, kept 90 days, the maximum for a public repository. In a public repository any signed-in GitHub user can download them. Usage on standard runners, including `ubuntu-24.04-arm`, is free for public repositories ([runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners), [billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions), read 2026-12-22). The artifact is chosen by ID, never by name. After the run, `candidate.py fetch` checks run, commit, expiry and archive digest before it unpacks. An expired candidate is not rebuilt under the same number.
+
+**Raw evidence: proposal, not approved.** The verification record keeps the SHA-256 of every raw report, the scanner and database versions, the image digests and the list of unwaived findings. The raw reports, including the hosted AMD64 ones, are still lost with the runner. To keep them, the recommended option is to encrypt manifest, gate result, scanner reports and image inspection (a few MB; not the image archive) on the runner to an owner-held public key, upload only the encrypted file, and have the owner decrypt it, compare it with the digests in the record and store it privately. The private key never reaches GitHub. The alternative is a private storage location, which needs a credential in the workflow. Both need owner approval; the ciphertext would also be public.
+
+**Connection to Phase 3.** A signing job would run in the same workflow run after `conclude` and an owner approval, take the artifact ID and `candidate.json` digest from the job outputs, check them again, and attest the digests of the released files without running repository code on them. While findings are open, `conclude` fails and nothing after it can run.
+
+Not verified: any hosted candidate run, artifact upload and download through Actions, native AMD64 execution (local AMD64 runs are emulated), the pinned JDK on the ARM64 runner, and the classic Docker image store.
 
 ## Findings and triage
 

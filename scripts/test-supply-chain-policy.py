@@ -208,6 +208,18 @@ class SupplyChainPolicyTest(unittest.TestCase):
             text=True, capture_output=True, check=False,
         )
 
+    def test_gate_result_separates_findings_from_errors(self):
+        self.add_finding()
+        self.write_evidence()
+        self.assert_rejected('Unwaived HIGH/CRITICAL')
+        gate = json.loads((self.reports / 'gate-result.json').read_text())
+        self.assertEqual(gate['errors'], [])
+        self.assertEqual(gate['unwaived'], [['CVE-2026-00001', 'org.springframework.boot:spring-boot', '3.5.16', 'artifact']])
+        self.assertEqual(gate['manifestSha256'], hashlib.sha256((self.reports / 'manifest.json').read_bytes()).hexdigest())
+        (self.reports / 'runtime.json').unlink()
+        self.assert_rejected('FileNotFoundError')
+        self.assertTrue(json.loads((self.reports / 'gate-result.json').read_text())['errors'])
+
     def assert_rejected(self, expected):
         result = self.run_gate()
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)

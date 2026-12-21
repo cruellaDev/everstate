@@ -52,6 +52,7 @@ Tier 3 is not an Alpha release requirement.
 
 - **The released files are the verified files.** The artifact that is scanned, reviewed in Tier 2, attested and published must have one and the same digest. A rebuilt file with a different digest is a different artifact and needs its own verification.
 - **Chosen tool (owner, 2026-12-21):** GitHub Artifact Attestations, issued after full technical verification and owner approval and before Tier 2, on the same digest given to Tier 2. Signing is neither RC selection nor release approval. The signing job runs apart from pull-request CI, with its own permissions. The signing workflow, those permissions and any attestation still need separate approval; none exists yet.
+- **Build once, verify the same files (2026-12-22):** the unsigned part is implemented and tried locally; no hosted candidate run has been made. See "Release candidate" in `supply-chain.md`. This does not meet item 7.
 - **Channel (owner, 2026-12-21):** GitHub Releases only, with Immutable Releases enabled before the first release. GHCR and Maven Central are on hold.
 
 ### Production Readiness Gate
