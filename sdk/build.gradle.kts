@@ -35,6 +35,8 @@ tasks.jar {
     metaInf { from(legal) }
 }
 // POM only: no repository is configured, so nothing can be published from this build.
+// No Gradle module metadata: Core Alpha releases the JAR and POM only, so the POM must not point to a .module file.
+tasks.withType<GenerateModuleMetadata>().configureEach { enabled = false }
 publishing {
     publications {
         create<MavenPublication>("sdk") {

@@ -7,7 +7,14 @@
                                                resolution.json and libraries/ (the resolved JARs)
   candidate.py record DIR REPORTS OUT EXPECTED --platform P [--check NAME=EXIT_CODE]... --sdk-consumer FILE
                   --sdk-resolution FILE        write the verification record of one platform
-  candidate.py conclude OUT RECORD... EXPECTED join the records of all platforms
+  candidate.py conclude OUT RECORD... EXPECTED [--sealed-evidence FINGERPRINT]
+                                               join the records of all platforms (and require their sealed evidence)
+  candidate.py recipient CERT --sha256 FINGERPRINT
+                                               check the owner's evidence certificate
+  candidate.py seal RECORD REPORTS RESOLUTION OUT --recipient CERT --recipient-sha256 FINGERPRINT --candidate-sha256 X
+                                               encrypt the raw evidence of one platform; OUT gets only ciphertext and digests
+  candidate.py unseal SEAL CIPHERTEXT OUT --key KEY --recipient CERT --candidate-sha256 X
+                                               for the owner: decrypt and check sealed evidence
   candidate.py fetch DIR ARTIFACT_ID --digest sha256:... EXPECTED
                                                download a candidate from another run and check it
 
@@ -40,6 +47,9 @@ LICENCES = ('LICENSE', 'NOTICE', 'THIRD-PARTY-NOTICES')
 PASSED, BLOCKED, FAILED = 'PASSED', 'BLOCKED_BY_FINDINGS', 'VERIFICATION_FAILED'
 EXIT = {PASSED: 0, FAILED: 1, BLOCKED: 3}
 CONSUMER = pathlib.Path(__file__).resolve().with_name('sdk-pom-consumer')
+# Raw evidence of a real candidate: kept encrypted, never in plaintext outside the runner.
+SEALED_REPORTS = ('scanner.json', 'image-inspect.json', 'external-images.json', 'sdk-runtime-libraries.json')
+ENCRYPTION = 'CMS AuthEnvelopedData (RFC 5083), AES-256-GCM, RSA-OAEP with SHA-256, OpenSSL'
 
 
 def require(condition, message):
@@ -361,7 +371,114 @@ def record(root, reports, out, expected, platform, checks, consumer, resolution)
     return outcome
 
 
-def conclude(out, paths, expected):
+def openssl(*arguments, data=None):
+    """Output of an OpenSSL command. Output of a failed command is never used: a failed decryption still prints plaintext."""
+    try:
+        return subprocess.run(['openssl', *arguments], check=True, capture_output=True, input=data).stdout
+    except subprocess.CalledProcessError as error:
+        raise ValueError(f"openssl {arguments[0]} failed: {error.stderr.decode(errors='replace').strip()}") from error
+    except OSError as error:
+        raise ValueError(f'openssl cannot run: {error}') from error
+
+
+def recipient(certificate, fingerprint):
+    """Accepts the owner's certificate only with the SHA-256 fingerprint (of its DER form) given from outside."""
+    require(re.fullmatch(r'[0-9a-f]{64}', fingerprint or ''), 'Recipient fingerprint must be 64 lowercase hex digits')
+    require(certificate.is_file(), f'Recipient certificate missing: {certificate}')
+    require(hashlib.sha256(openssl('x509', '-in', str(certificate), '-outform', 'DER')).hexdigest() == fingerprint,
+            'Recipient certificate is not the expected one')
+    text = openssl('x509', '-in', str(certificate), '-noout', '-text').decode()
+    bits = re.search(r'Public-Key: \((\d+) bit\)', text)
+    require('rsaEncryption' in text and bits and int(bits.group(1)) >= 3072, 'Recipient key must be RSA with at least 3072 bits')
+
+
+def check_ciphertext(data):
+    require(b'ustar' not in data and 'id-smime-ct-authEnvelopedData' in openssl('cms', '-cmsout', '-print', '-inform', 'DER', data=data).decode(),
+            'Not authenticated CMS ciphertext')
+
+
+def seal(record_path, reports, resolution, out, certificate, fingerprint, candidate_sha256):
+    """Encrypts the raw evidence of one platform to the owner's certificate. Nothing is written unless every file is present,
+    equals the digest in the verification record and was encrypted; OUT then holds only the ciphertext and its seal record."""
+    require(not out.exists(), f'Sealed evidence already exists: {out}')
+    record = read_json(record_path)
+    require(record['candidateSha256'] == candidate_sha256, 'Verification record belongs to another candidate')
+    require(record['platform'] in PLATFORMS, 'Unsupported platform: ' + str(record['platform']))
+    recipient(certificate, fingerprint)
+    manifest = read_json(reports / 'manifest.json')
+    files = {record_path.name: record_path, 'sdk-resolution/resolution.json': resolution}
+    for name in ('manifest.json', 'gate-result.json', *[scan['file'] for scan in manifest['scans']], *SEALED_REPORTS):
+        files['reports/' + name] = reports / name
+        require(files['reports/' + name].is_file(), f'Missing evidence file: {name}')
+        require(record['evidence'].get(name) == digest(reports / name), f'Evidence file {name} differs from the verification record')
+    require(resolution.is_file(), 'Missing evidence file: sdk-resolution/resolution.json')
+    archive = io.BytesIO()
+    with tarfile.open(fileobj=archive, mode='w', format=tarfile.PAX_FORMAT) as target:
+        for name, path in sorted(files.items()):
+            data = path.read_bytes()
+            member = tarfile.TarInfo(name)
+            member.size, member.mode = len(data), 0o644
+            target.addfile(member, io.BytesIO(data))
+    plaintext = archive.getvalue()
+    with tempfile.TemporaryDirectory(prefix='everstate-seal-') as directory:
+        source, sealed = pathlib.Path(directory) / 'evidence.tar', pathlib.Path(directory) / 'evidence.cms'
+        source.write_bytes(plaintext)
+        openssl('cms', '-encrypt', '-binary', '-aes-256-gcm', '-recip', str(certificate), '-keyopt', 'rsa_padding_mode:oaep',
+                '-keyopt', 'rsa_oaep_md:sha256', '-outform', 'DER', '-in', str(source), '-out', str(sealed))
+        ciphertext = sealed.read_bytes()
+    check_ciphertext(ciphertext)
+    name = 'evidence-' + record['platform'].replace('/', '-')
+    out.mkdir(parents=True)
+    (out / f'{name}.cms').write_bytes(ciphertext)
+    document = {'schemaVersion': 1, 'notice': 'Encrypted raw evidence; only the owner key can read it. ' + UNSIGNED,
+                'candidateSha256': candidate_sha256, 'platform': record['platform'],
+                'verificationRecord': {'file': record_path.name, 'sha256': digest(record_path)},
+                'files': {name: digest(path) for name, path in sorted(files.items())},
+                'plaintextSha256': hashlib.sha256(plaintext).hexdigest(),
+                'ciphertext': {'file': f'{name}.cms', 'sha256': hashlib.sha256(ciphertext).hexdigest(), 'size': len(ciphertext)},
+                'recipientCertificateSha256': fingerprint, 'encryption': ENCRYPTION, 'openssl': openssl('version').decode().strip()}
+    write_json(out / f'{name}.json', document)
+    return document
+
+
+def check_seal(seal_path, record_path, fingerprint, candidate_sha256):
+    """The seal record and ciphertext beside a verification record must belong to it. Readable without the private key."""
+    sealed = read_json(seal_path)
+    require(sealed['candidateSha256'] == candidate_sha256, f'{seal_path.name} belongs to another candidate')
+    require(sealed['recipientCertificateSha256'] == fingerprint, f'{seal_path.name} is encrypted to another certificate')
+    require(sealed['verificationRecord'] == {'file': record_path.name, 'sha256': digest(record_path)},
+            f'{seal_path.name} seals another verification record')
+    ciphertext = (seal_path.parent / sealed['ciphertext']['file']).read_bytes()
+    require(hashlib.sha256(ciphertext).hexdigest() == sealed['ciphertext']['sha256'], f'{seal_path.name}: ciphertext differs from its seal record')
+    check_ciphertext(ciphertext)
+    return sealed
+
+
+def unseal(seal_path, ciphertext_path, out, key, certificate, candidate_sha256):
+    """For the owner, offline: decrypts sealed evidence and writes it only when every digest matches its seal record."""
+    sealed = read_json(seal_path)
+    require(not out.exists(), f'Target already exists: {out}')
+    require(sealed['candidateSha256'] == candidate_sha256, 'Sealed evidence belongs to another candidate')
+    ciphertext = ciphertext_path.read_bytes()
+    require(hashlib.sha256(ciphertext).hexdigest() == sealed['ciphertext']['sha256'], 'Ciphertext differs from its seal record')
+    plaintext = openssl('cms', '-decrypt', '-binary', '-inform', 'DER', '-inkey', str(key), '-recip', str(certificate), data=ciphertext)
+    require(hashlib.sha256(plaintext).hexdigest() == sealed['plaintextSha256'], 'Decrypted evidence differs from its seal record')
+    with tarfile.open(fileobj=io.BytesIO(plaintext)) as archive:
+        members = archive.getmembers()
+        names = [member.name for member in members]
+        require(all(member.isfile() for member in members) and len(names) == len(set(names))
+                and not any(name.startswith('/') or '..' in name.split('/') for name in names), 'Unsafe evidence archive')
+        contents = {member.name: archive.extractfile(member).read() for member in members}
+    require(sorted(contents) == sorted(sealed['files']), 'Evidence archive holds other files than its seal record')
+    require(all(hashlib.sha256(data).hexdigest() == sealed['files'][name] for name, data in contents.items()), 'Evidence file differs from its seal record')
+    require(sealed['files'].get(sealed['verificationRecord']['file']) == sealed['verificationRecord']['sha256'], 'Sealed verification record differs')
+    for name, data in contents.items():
+        (out / name).parent.mkdir(parents=True, exist_ok=True)
+        (out / name).write_bytes(data)
+    return sealed
+
+
+def conclude(out, paths, expected, sealed_evidence=None):
     records = [read_json(path) for path in paths]
     require(sorted(entry['platform'] for entry in records) == sorted(PLATFORMS), 'Exactly one verification record per platform is required')
     for entry in records:
@@ -373,12 +490,19 @@ def conclude(out, paths, expected):
         require(entry['outcome'] in EXIT, 'Unknown outcome: ' + str(entry['outcome']))
         require((entry['outcome'] == FAILED) == bool(entry['errors']), 'Record outcome contradicts its errors')
         require(entry['outcome'] != PASSED or not entry['unwaivedFindings'], 'Record outcome contradicts its findings')
+    seals = {}
+    if sealed_evidence is not None:
+        for path, entry in zip(paths, records):
+            name = 'evidence-' + entry['platform'].replace('/', '-')
+            seals[entry['platform']] = check_seal(path.parent / f'{name}.json', path, sealed_evidence, expected.candidate_sha256)
     outcomes = {entry['outcome'] for entry in records}
     outcome = next(value for value in (FAILED, BLOCKED, PASSED) if value in outcomes)
     write_json(out, {'schemaVersion': 1, 'notice': UNSIGNED + ' Neither a release approval nor a review.', 'candidateSha256': expected.candidate_sha256,
                      'version': expected.version, 'outcome': outcome,
                      'records': {entry['platform']: {'file': path.name, 'sha256': digest(path), 'outcome': entry['outcome'],
-                                                     'unwaivedFindings': len(entry.get('unwaivedFindings', []))} for path, entry in zip(paths, records)}})
+                                                     'unwaivedFindings': len(entry.get('unwaivedFindings', [])),
+                                                     **({'sealedEvidence': seals[entry['platform']]['ciphertext']} if seals else {})}
+                                 for path, entry in zip(paths, records)}})
     return outcome
 
 
@@ -429,6 +553,22 @@ def main():
     command = commands.add_parser('conclude', parents=[expected])
     command.add_argument('out', type=pathlib.Path)
     command.add_argument('records', type=pathlib.Path, nargs='+')
+    command.add_argument('--sealed-evidence', metavar='FINGERPRINT')
+    command = commands.add_parser('recipient')
+    command.add_argument('certificate', type=pathlib.Path)
+    command.add_argument('--sha256', required=True)
+    command = commands.add_parser('seal')
+    for name in ('record', 'reports', 'resolution', 'out'):
+        command.add_argument(name, type=pathlib.Path)
+    command.add_argument('--recipient', type=pathlib.Path, required=True)
+    command.add_argument('--recipient-sha256', required=True)
+    command.add_argument('--candidate-sha256', required=True)
+    command = commands.add_parser('unseal')
+    for name in ('seal', 'ciphertext', 'out'):
+        command.add_argument(name, type=pathlib.Path)
+    command.add_argument('--key', type=pathlib.Path, required=True)
+    command.add_argument('--recipient', type=pathlib.Path, required=True)
+    command.add_argument('--candidate-sha256', required=True)
     command = commands.add_parser('fetch', parents=[expected])
     command.add_argument('dir', type=pathlib.Path)
     command.add_argument('artifact_id')
@@ -449,8 +589,17 @@ def main():
                 print(f"{artifact['module']} {artifact['sha256']}")
             print('SDK POM resolves exactly the candidate SDK JAR and runtime libraries')
         elif args.command == 'conclude':
-            outcome = conclude(args.out, args.records, args)
+            outcome = conclude(args.out, args.records, args, args.sealed_evidence)
             print(outcome)
+        elif args.command == 'recipient':
+            recipient(args.certificate, args.sha256)
+            print('Recipient certificate is the expected RSA key')
+        elif args.command == 'seal':
+            document = seal(args.record, args.reports, args.resolution, args.out, args.recipient, args.recipient_sha256, args.candidate_sha256)
+            print(f"Sealed {len(document['files'])} files: {document['ciphertext']['file']} {document['ciphertext']['sha256']}")
+        elif args.command == 'unseal':
+            document = unseal(args.seal, args.ciphertext, args.out, args.key, args.recipient, args.candidate_sha256)
+            print(f"Unsealed {len(document['files'])} files; every digest matches")
         else:
             fetch(args.dir, args.artifact_id, args.digest, args)
             print('Downloaded candidate matches')

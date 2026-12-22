@@ -17,6 +17,10 @@ on:
         required: true
         type: boolean
         default: false
+      evidence_recipient_sha256:
+        description: SHA-256 of the owner's evidence certificate (DER), from the owner's own notes
+        required: true
+        type: string
 permissions:
   contents: read
 concurrency:
@@ -48,6 +52,11 @@ jobs:
         env:
           VERSION: ${{ inputs.version }}
         run: test "$(cat VERSION)" = "$VERSION"
+      # Raw evidence can only be kept encrypted to the owner, so nothing is built or uploaded without the expected certificate.
+      - name: Check the evidence recipient
+        env:
+          RECIPIENT: ${{ inputs.evidence_recipient_sha256 }}
+        run: python3 scripts/candidate.py recipient .github/release-evidence-recipient.pem --sha256 "$RECIPIENT"
       # No cache is restored here: other workflow runs can write to it.
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
@@ -136,13 +145,27 @@ jobs:
       - name: Compare used images with the scanned inventory
         if: always()
         run: bash scripts/image-use.sh check
-      # Only the record is uploaded. Raw scanner reports stay on the runner and are lost with it; the record keeps their digests.
+      # Raw reports are uploaded only encrypted to the owner certificate; their plaintext stays on the runner and is lost with it.
+      - name: Seal the raw evidence
+        if: always()
+        env:
+          RECIPIENT: ${{ inputs.evidence_recipient_sha256 }}
+          CANDIDATE_SHA256: ${{ needs.build.outputs.candidate-sha256 }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          mkdir "$RUNNER_TEMP/upload"
+          cp "$RUNNER_TEMP/verification/verification-linux-$ARCH.json" "$RUNNER_TEMP/upload/"
+          python3 scripts/candidate.py seal "$RUNNER_TEMP/verification/verification-linux-$ARCH.json" "$RUNNER_TEMP/verification/reports" \
+            "$RUNNER_TEMP/verification/sdk-resolution/resolution.json" "$RUNNER_TEMP/sealed" \
+            --recipient .github/release-evidence-recipient.pem --recipient-sha256 "$RECIPIENT" --candidate-sha256 "$CANDIDATE_SHA256"
+          cp "$RUNNER_TEMP/sealed/evidence-linux-$ARCH.cms" "$RUNNER_TEMP/sealed/evidence-linux-$ARCH.json" "$RUNNER_TEMP/upload/"
+      # The record, the ciphertext and its seal record. Never the reports directory.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         id: upload
         if: always()
         with:
           name: verification-linux-${{ matrix.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/verification/verification-linux-${{ matrix.arch }}.json
+          path: ${{ runner.temp }}/upload
           if-no-files-found: error
           retention-days: 90
       - id: record
@@ -169,9 +192,10 @@ jobs:
           SOURCE_TREE: ${{ needs.build.outputs.source-tree }}
           RUN_ATTEMPT: ${{ needs.build.outputs.run-attempt }}
           VERSION: ${{ inputs.version }}
+          RECIPIENT: ${{ inputs.evidence_recipient_sha256 }}
         run: |
           status=0
-          python3 scripts/candidate.py conclude "$RUNNER_TEMP/verification.json" \
+          python3 scripts/candidate.py conclude "$RUNNER_TEMP/verification.json" --sealed-evidence "$RECIPIENT" \
             "$RUNNER_TEMP/records/verification-linux-amd64.json" "$RUNNER_TEMP/records/verification-linux-arm64.json" \
             --candidate-sha256 "$CANDIDATE_SHA256" --source-sha "$GITHUB_SHA" --source-tree "$SOURCE_TREE" --version "$VERSION" \
             --run-id "$GITHUB_RUN_ID" --run-attempt "$RUN_ATTEMPT" --repository "$GITHUB_REPOSITORY" || status=$?

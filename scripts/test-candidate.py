@@ -200,7 +200,8 @@ class CandidateTest(unittest.TestCase):
             return {'Metadata': {'ImageID': image_id, 'ImageConfig': {'os': 'linux', 'architecture': platform.split('/')[1]}, **extra}}
         self.documents = {
             'image-inspect.json': [{'Id': index['digest']}], 'runtime.json': report(config['digest']),
-            'external-0.json': report('sha256:' + 'b' * 64, RepoDigests=['example.invalid/database@sha256:' + 'a' * 64])}
+            'external-0.json': report('sha256:' + 'b' * 64, RepoDigests=['example.invalid/database@sha256:' + 'a' * 64]),
+            'scanner.json': {'Version': 'synthetic'}, 'external-images.json': [EXTERNAL]}
         self.scan_manifest = {'source': {'checkout': COMMIT, 'tree': TREE}, 'sourceDirty': False, 'platform': platform, 'scanner': 'scanner',
                               'scannerDatabases': {'VulnerabilityDB': {}},
                               'scans': [{'scope': 'runtime', 'file': 'runtime.json'}, {'scope': 'external:' + EXTERNAL, 'file': 'external-0.json'}]}
@@ -443,6 +444,177 @@ class CandidateTest(unittest.TestCase):
             candidate.fetch(target, '7', 'sha256:' + sha(data), self.expected, unreachable)
 
 
+def keys():
+    """Temporary test keys only: never an owner key."""
+    if not hasattr(keys, 'made'):
+        directory = tempfile.TemporaryDirectory()
+        keys.directory, base = directory, pathlib.Path(directory.name)
+        keys.made = {}
+        for name, bits in (('owner', 3072), ('other', 3072), ('small', 2048)):
+            subprocess.run(['openssl', 'req', '-x509', '-newkey', f'rsa:{bits}', '-nodes', '-days', '1', '-subj', '/CN=everstate-test-' + name,
+                            '-keyout', str(base / f'{name}.key'), '-out', str(base / f'{name}.pem')], check=True, capture_output=True)
+            der = subprocess.run(['openssl', 'x509', '-in', str(base / f'{name}.pem'), '-outform', 'DER'], check=True, capture_output=True).stdout
+            keys.made[name] = (base / f'{name}.key', base / f'{name}.pem', sha(der))
+    return keys.made
+
+
+class SealTest(CandidateTest):
+    def seal(self, out=None, **changes):
+        _, certificate, fingerprint = keys()['owner']
+        options = {'record_path': self.base / candidate.record_name('linux/arm64'), 'reports': self.reports, 'resolution': self.base / 'resolution.json',
+                   'out': out or self.base / 'sealed', 'certificate': certificate, 'fingerprint': fingerprint,
+                   'candidate_sha256': self.expected.candidate_sha256, **changes}
+        return candidate.seal(**options)
+
+    def unseal(self, out=None, key='owner', sealed=None):
+        private, certificate, _ = keys()[key]
+        sealed = sealed or self.base / 'sealed'
+        return candidate.unseal(sealed / 'evidence-linux-arm64.json', sealed / 'evidence-linux-arm64.cms', out or self.base / 'unsealed',
+                                private, certificate, self.expected.candidate_sha256)
+
+    def setUp(self):
+        super().setUp()
+        self.write_scan(unwaived=[('CVE-2026-1', 'synthetic-package', '1', 'runtime')])
+        self.record()
+
+    def test_sealed_evidence_round_trip_keeps_every_digest(self):
+        document = self.seal()
+        sealed = self.base / 'sealed'
+        self.assertEqual(sorted(path.name for path in sealed.iterdir()), ['evidence-linux-arm64.cms', 'evidence-linux-arm64.json'])
+        self.assertEqual(document['verificationRecord']['sha256'], sha((self.base / candidate.record_name('linux/arm64')).read_bytes()))
+        self.assertEqual(document['ciphertext']['sha256'], sha((sealed / 'evidence-linux-arm64.cms').read_bytes()))
+        self.assertIn('reports/runtime.json', document['files'])
+        self.assertNotIn('reports/runtime-image.tar', document['files'])
+        # No plaintext leaves: neither file content nor names are readable in the ciphertext or the seal record.
+        ciphertext = (sealed / 'evidence-linux-arm64.cms').read_bytes()
+        for marker in (b'synthetic-package', b'example.invalid', b'CVE-2026-1', b'ustar'):
+            self.assertNotIn(marker, ciphertext)
+        self.assertNotIn('synthetic-package', (sealed / 'evidence-linux-arm64.json').read_text())
+        self.unseal()
+        for name, value in document['files'].items():
+            self.assertEqual(sha((self.base / 'unsealed' / name).read_bytes()), value)
+        self.assertEqual((self.base / 'unsealed/reports/runtime.json').read_bytes(), (self.reports / 'runtime.json').read_bytes())
+
+    def test_missing_or_changed_evidence_and_wrong_recipient_seal_nothing(self):
+        _, small, small_fingerprint = keys()['small']
+        _, other, _ = keys()['other']
+        cases = {'wrong fingerprint': ({'fingerprint': '0' * 64}, 'not the expected one'),
+                 'other certificate': ({'certificate': other}, 'not the expected one'),
+                 'short key': ({'certificate': small, 'fingerprint': small_fingerprint}, 'at least 3072 bits'),
+                 'missing certificate': ({'certificate': self.base / 'absent.pem'}, 'certificate missing'),
+                 'other candidate': ({'candidate_sha256': '0' * 64}, 'another candidate'),
+                 'missing resolution': ({'resolution': self.base / 'absent.json'}, 'resolution.json')}
+        for name, (changes, message) in cases.items():
+            with self.subTest(name=name):
+                with self.assertRaisesRegex(ValueError, message):
+                    self.seal(**changes)
+                self.assertFalse((self.base / 'sealed').exists())
+        for name, change, message in (('scanner.json', 'unlink', 'Missing evidence file: scanner.json'),
+                                      ('runtime.json', 'edit', 'runtime.json differs from the verification record')):
+            with self.subTest(file=name):
+                original = (self.reports / name).read_bytes()
+                if change == 'unlink':
+                    (self.reports / name).unlink()
+                else:
+                    (self.reports / name).write_bytes(original + b' ')
+                with self.assertRaisesRegex(ValueError, message):
+                    self.seal()
+                self.assertFalse((self.base / 'sealed').exists())
+                (self.reports / name).write_bytes(original)
+
+    def test_failed_encryption_writes_nothing(self):
+        real = candidate.openssl
+
+        def plaintext_copy(*arguments, data=None):
+            # A broken tool that "encrypts" by copying: the result must not pass as ciphertext.
+            if arguments[:2] == ('cms', '-encrypt'):
+                source, target = arguments[arguments.index('-in') + 1], arguments[arguments.index('-out') + 1]
+                shutil.copy(source, target)
+                return b''
+            return real(*arguments, data=data)
+
+        def failing(*arguments, data=None):
+            if arguments[:2] == ('cms', '-encrypt'):
+                raise ValueError('openssl cms failed: synthetic')
+            return real(*arguments, data=data)
+        for name, fake, message in (('plaintext output', plaintext_copy, 'Not authenticated CMS ciphertext'), ('tool error', failing, 'synthetic')):
+            with self.subTest(name=name), unittest.mock.patch.object(candidate, 'openssl', side_effect=fake):
+                with self.assertRaisesRegex(ValueError, message):
+                    self.seal()
+                self.assertFalse((self.base / 'sealed').exists())
+
+    def test_tampered_ciphertext_wrong_key_or_other_candidate_is_rejected(self):
+        self.seal()
+        sealed = self.base / 'sealed'
+        with self.assertRaisesRegex(ValueError, 'Error decrypting|failed'):
+            self.unseal(key='other')
+        self.assertFalse((self.base / 'unsealed').exists())
+        ciphertext = sealed / 'evidence-linux-arm64.cms'
+        original = ciphertext.read_bytes()
+        changed = bytearray(original)
+        changed[-40] ^= 1
+        ciphertext.write_bytes(bytes(changed))
+        with self.assertRaisesRegex(ValueError, 'differs from its seal record'):
+            self.unseal()
+        # Even with a seal record that names the changed bytes, authenticated decryption refuses them.
+        seal_record = sealed / 'evidence-linux-arm64.json'
+        document = json.loads(seal_record.read_text())
+        seal_record.write_text(json.dumps({**document, 'ciphertext': {**document['ciphertext'], 'sha256': sha(bytes(changed))}}))
+        with self.assertRaisesRegex(ValueError, 'openssl cms failed'):
+            self.unseal()
+        self.assertFalse((self.base / 'unsealed').exists())
+        ciphertext.write_bytes(original)
+        seal_record.write_text(json.dumps(document))
+        with self.assertRaisesRegex(ValueError, 'another candidate'):
+            candidate.unseal(seal_record, ciphertext, self.base / 'unsealed', *keys()['owner'][:2], '0' * 64)
+
+    def test_unsafe_archive_is_not_unpacked(self):
+        document = self.seal()
+        sealed, (_, certificate, _) = self.base / 'sealed', keys()['owner']
+        data = tar({'../outside': b'x'})
+        (self.base / 'unsafe.tar').write_bytes(data)
+        candidate.openssl('cms', '-encrypt', '-binary', '-aes-256-gcm', '-recip', str(certificate), '-outform', 'DER',
+                          '-in', str(self.base / 'unsafe.tar'), '-out', str(sealed / 'evidence-linux-arm64.cms'))
+        ciphertext = (sealed / 'evidence-linux-arm64.cms').read_bytes()
+        (sealed / 'evidence-linux-arm64.json').write_text(json.dumps({**document, 'plaintextSha256': sha(data),
+                                                                       'ciphertext': {**document['ciphertext'], 'sha256': sha(ciphertext)}}))
+        with self.assertRaisesRegex(ValueError, 'Unsafe evidence archive'):
+            self.unseal()
+        self.assertFalse((self.base / 'outside').exists())
+
+    def test_conclusion_requires_matching_sealed_evidence(self):
+        _, _, fingerprint = keys()['owner']
+        paths = []
+        for platform in ('linux/amd64', 'linux/arm64'):
+            self.write_scan(platform=platform)
+            self.record(platform=platform)
+            paths.append(self.base / candidate.record_name(platform))
+            self.seal(out=self.base / ('sealed-' + platform[6:]), record_path=paths[-1])
+            for path in (self.base / ('sealed-' + platform[6:])).iterdir():
+                shutil.copy(path, self.base / path.name)
+        summary = self.base / 'verification.json'
+        self.assertEqual(candidate.conclude(summary, paths, self.expected, fingerprint), candidate.PASSED)
+        self.assertIn('sealedEvidence', json.loads(summary.read_text())['records']['linux/amd64'])
+        with self.assertRaisesRegex(ValueError, 'another certificate'):
+            candidate.conclude(summary, paths, self.expected, '0' * 64)
+        record = paths[0].read_text()
+        paths[0].write_text(record + ' ')
+        with self.assertRaisesRegex(ValueError, 'seals another verification record'):
+            candidate.conclude(summary, paths, self.expected, fingerprint)
+        paths[0].write_text(record)
+        (self.base / 'evidence-linux-arm64.cms').write_bytes(b'x')
+        with self.assertRaisesRegex(ValueError, 'ciphertext differs'):
+            candidate.conclude(summary, paths, self.expected, fingerprint)
+        (self.base / 'evidence-linux-arm64.json').unlink()
+        with self.assertRaises(OSError):
+            candidate.conclude(summary, paths, self.expected, fingerprint)
+
+
+# SealTest reuses the fixtures of CandidateTest, not its tests.
+for _name in [name for name in vars(CandidateTest) if name.startswith('test_')]:
+    setattr(SealTest, _name, None)
+
+
 class WorkflowTest(unittest.TestCase):
     def test_candidate_workflow_cannot_sign_publish_or_run_untrusted_code(self):
         text = (SCRIPTS.parent / '.github/workflows/release-candidate.yml').read_text()
@@ -463,6 +635,13 @@ class WorkflowTest(unittest.TestCase):
             self.assertIn(runner, ('ubuntu-24.04', 'ubuntu-24.04-arm', 'matrix'))
         # Raw scanner reports must not be uploaded, and approval values reach the shell only through the environment.
         self.assertNotRegex(code, r'path:.*reports')
+        # Raw evidence leaves the runner only encrypted: uploads are the candidate, the record with its sealed evidence, and the summary.
+        uploads = [step for step in code.split('- uses: ') if step.startswith('actions/upload-artifact@')]
+        self.assertEqual(sorted(re.search(r'(?m)^\s*path: (.+)$', step).group(1) for step in uploads), ['${{ runner.temp }}/candidate', '${{ runner.temp }}/upload',
+                                                                          '${{ runner.temp }}/verification.json'])
+        self.assertLess(code.index('candidate.py recipient'), code.index('upload-artifact'))
+        self.assertEqual(code.count('python3 scripts/candidate.py seal '), 1)
+        self.assertIn('candidate.py conclude "$RUNNER_TEMP/verification.json" --sealed-evidence "$RECIPIENT"', code)
         for block in re.findall(r'(?m)^( *)(?:- )?run: \|\n((?:\1 {2,}.*\n|\n)+)', code):
             self.assertNotIn('${{ inputs.', block[1])
 
