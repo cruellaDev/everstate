@@ -121,6 +121,7 @@ with tempfile.TemporaryDirectory(prefix="everstate-independent-consumer-") as di
         "sdkJarSha256": hashlib.sha256(sdk_jars[0].read_bytes()).hexdigest(),
         "serverJarSha256": hashlib.sha256((repo / "server/build/libs/everstate-server.jar").read_bytes()).hexdigest(),
         "runtimeLibraries": sorted(path.name for path in runtime),
+        "runtimeLibrarySha256": {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in sorted(runtime)},
         "consumerClasspathExcludesSdkSourceClasses": True,
         "checkpointPersistedOutsideRepositoryAndCompared": True,
         "checkpointSha256": hashlib.sha256(checkpoint_file.read_bytes()).hexdigest(),
