@@ -361,6 +361,8 @@ def record(root, reports, out, expected, platform, checks, consumer, resolution)
         if used != {artifact['file']: artifact['sha256'] for artifact in resolved['artifacts']}:
             errors.append('SDK consumer did not run on the files resolved from the POM')
         facts['sdkResolution'] = resolved['artifacts']
+        # Sealed evidence must contain exactly this resolution file.
+        facts.setdefault('evidence', {})['sdk-resolution/resolution.json'] = digest(resolution)
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         errors.append(f'Incomplete SDK resolution evidence: {type(error).__name__}: {error}')
     outcome = FAILED if errors else BLOCKED if facts['unwaivedFindings'] else PASSED
@@ -412,6 +414,8 @@ def seal(record_path, reports, resolution, out, certificate, fingerprint, candid
         require(files['reports/' + name].is_file(), f'Missing evidence file: {name}')
         require(record['evidence'].get(name) == digest(reports / name), f'Evidence file {name} differs from the verification record')
     require(resolution.is_file(), 'Missing evidence file: sdk-resolution/resolution.json')
+    require(record['evidence'].get('sdk-resolution/resolution.json') == digest(resolution),
+            'Evidence file sdk-resolution/resolution.json differs from the verification record')
     archive = io.BytesIO()
     with tarfile.open(fileobj=archive, mode='w', format=tarfile.PAX_FORMAT) as target:
         for name, path in sorted(files.items()):

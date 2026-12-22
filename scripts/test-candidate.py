@@ -509,6 +509,12 @@ class SealTest(CandidateTest):
                 with self.assertRaisesRegex(ValueError, message):
                     self.seal(**changes)
                 self.assertFalse((self.base / 'sealed').exists())
+        resolution = (self.base / 'resolution.json').read_text()
+        (self.base / 'resolution.json').write_text(json.dumps({'artifacts': []}))
+        with self.assertRaisesRegex(ValueError, 'resolution.json differs from the verification record'):
+            self.seal()
+        self.assertFalse((self.base / 'sealed').exists())
+        (self.base / 'resolution.json').write_text(resolution)
         for name, change, message in (('scanner.json', 'unlink', 'Missing evidence file: scanner.json'),
                                       ('runtime.json', 'edit', 'runtime.json differs from the verification record')):
             with self.subTest(file=name):
