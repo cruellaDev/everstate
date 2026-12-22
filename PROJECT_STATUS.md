@@ -1,6 +1,12 @@
 # Project status
 
-2026-12-22 — Release candidate build and verification, Phase 2 (owner-approved; this PR). Build once, preserve, verify the same files; no signing, tag, release, publication or candidate selection, and no product, API, schema or Digest v1 change.
+2026-12-22 — SDK POM consumer check for release candidates (owner-approved gap remediation G1–G3; this PR). Verification only: no product, API, schema or Digest v1 change, no change to normal SDK CI or to the Supply Chain gate rules.
+- Each candidate verification now resolves the SDK from its published POM in a separate Gradle build (`scripts/sdk-pom-consumer`), with strict checksums and without the SDK build's lockfile or constraints. The resolved JARs must equal the candidate files and the scanned files byte for byte, and the independent Java and Kotlin consumer runs on them. Any difference or resolution error is `VERIFICATION_FAILED`.
+- The current candidate already resolved to exactly the scanned files before this change (read-only probe, 2026-12-22). The gap was that nothing checked it automatically.
+- Decided, not implemented: Core Alpha ships JAR and POM without a `.module` file; raw reports of a real release candidate are to be kept encrypted to an owner-held key; Phase 3 aims at SLSA Build L2 with GitHub Artifact Attestations. Details: `docs/architecture/supply-chain.md`.
+- Supply Chain and the Alpha Release Gate stay BLOCKED (90 / 38); Gate items 6 and 7 not met; four legal questions open; the feature freeze stays; Tier 2/3 not performed; TD-09 Partial; TD-12 Deferred. No hosted candidate run was made.
+
+2026-12-22 — Release candidate build and verification, Phase 2 (owner-approved; PR #112, merged into `integration/core-alpha` as `741a705`, same tree as the tested `055a881`). Build once, preserve, verify the same files; no signing, tag, release, publication or candidate selection, and no product, API, schema or Digest v1 change.
 - New: `candidate.json` manifest, `scripts/build-candidate.sh`, `scripts/verify-candidate.sh`, `scripts/candidate.py` and the dispatch-only workflow `release-candidate.yml` with `contents: read`. Details, limits and the Phase 3 connection: `docs/architecture/supply-chain.md`.
 - The gate now writes findings and errors apart; its rules are unchanged.
 - Tried locally on ARM64 and emulated AMD64. **No hosted candidate run was made**; each needs its own approval, because its artifacts would be public.

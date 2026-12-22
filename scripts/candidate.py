@@ -3,8 +3,10 @@
 
   candidate.py create DIR                      write SHA256SUMS and candidate.json next to the built files
   candidate.py check DIR EXPECTED              reject any file, version, source or run that differs
-  candidate.py record DIR REPORTS OUT EXPECTED --platform P [--check NAME=EXIT_CODE]... [--sdk-consumer FILE]
-                                               write the verification record of one platform
+  candidate.py resolve-sdk DIR OUT EXPECTED  resolve the SDK from its POM only, as a consumer does; OUT gets
+                                               resolution.json and libraries/ (the resolved JARs)
+  candidate.py record DIR REPORTS OUT EXPECTED --platform P [--check NAME=EXIT_CODE]... --sdk-consumer FILE
+                  --sdk-resolution FILE        write the verification record of one platform
   candidate.py conclude OUT RECORD... EXPECTED join the records of all platforms
   candidate.py fetch DIR ARTIFACT_ID --digest sha256:... EXPECTED
                                                download a candidate from another run and check it
@@ -23,7 +25,9 @@ import pathlib
 import re
 import subprocess
 import sys
+import shutil
 import tarfile
+import tempfile
 import xml.etree.ElementTree as ElementTree
 import zipfile
 
@@ -35,6 +39,7 @@ SERVER_JAR = 'everstate-server.jar'
 LICENCES = ('LICENSE', 'NOTICE', 'THIRD-PARTY-NOTICES')
 PASSED, BLOCKED, FAILED = 'PASSED', 'BLOCKED_BY_FINDINGS', 'VERIFICATION_FAILED'
 EXIT = {PASSED: 0, FAILED: 1, BLOCKED: 3}
+CONSUMER = pathlib.Path(__file__).resolve().with_name('sdk-pom-consumer')
 
 
 def require(condition, message):
@@ -242,13 +247,89 @@ def verify_scan(candidate, reports, platform, exit_code):
     return facts, errors
 
 
-def record(root, reports, out, expected, platform, checks, consumer):
+def sdk_libraries(candidate):
+    """File name -> SHA-256 of what a consumer of the SDK POM must get: the SDK JAR and the scanned runtime libraries."""
+    files, sdk_jar = candidate['files'], f"everstate-sdk-{candidate['version']}.jar"
+    return {sdk_jar: files[sdk_jar]['sha256'],
+            **{pathlib.PurePosixPath(name).name: entry['sha256'] for name, entry in files.items() if name.startswith('sdk-runtime/')}}
+
+
+def compare_resolution(artifacts, candidate):
+    """Errors, unless the POM resolved exactly the candidate's SDK JAR and runtime libraries, byte for byte."""
+    expected, errors, seen = sdk_libraries(candidate), [], set()
+    sdk = f"dev.everstate:everstate-sdk:{candidate['version']}"
+    for artifact in artifacts:
+        module, file = artifact['module'], artifact['file']
+        group, name, version = module.split(':')
+        if file != f'{name}-{version}.jar':
+            errors.append(f'Resolved {module} as {file}, not as its plain JAR')
+        if file in seen:
+            errors.append(f'Resolved {file} twice')
+        seen.add(file)
+        if group == 'dev.everstate' and module != sdk:
+            errors.append(f'Resolved {module}, expected {sdk}')
+        if file not in expected:
+            errors.append(f'SDK POM resolves {module}, which is not a candidate file')
+        elif artifact['sha256'] != expected[file]:
+            errors.append(f'Resolved {file} differs from the candidate file')
+    return errors + [f'Candidate file {file} is not resolved from the SDK POM' for file in sorted(set(expected) - seen)]
+
+
+def resolve_sdk(root, out, expected, run=subprocess.run):
+    """Resolves the candidate SDK from its POM in a separate Gradle build: no lockfile, constraint or substitution of the
+    SDK build applies, Gradle module metadata is ignored and every checksum is verified strictly."""
+    candidate = check(root, expected)
+    require(not out.exists(), f'Resolution output already exists: {out}')
+    require(root.resolve() not in out.resolve().parents, 'Resolution output is never written into the candidate')
+    version, files = candidate['version'], candidate['files']
+    sdk = [f'everstate-sdk-{version}.jar', f'everstate-sdk-{version}.pom']
+    with tempfile.TemporaryDirectory(prefix='everstate-sdk-pom-consumer-') as directory:
+        work = pathlib.Path(directory)
+        project, repository, listing = work / 'consumer', work / 'repository', work / 'resolved.tsv'
+        shutil.copytree(CONSUMER, project, ignore=shutil.ignore_patterns('.gradle', 'build'))
+        release = repository / 'dev/everstate/everstate-sdk' / version
+        release.mkdir(parents=True)
+        for name in sdk:
+            shutil.copy2(root / name, release / name)
+        # The candidate's own JAR and POM are trusted only with the digests of candidate.json.
+        metadata = project / 'gradle/verification-metadata.xml'
+        text = metadata.read_text(encoding='utf-8')
+        require(text.count('   </components>') == 1, 'Unexpected consumer verification metadata')
+        entries = ''.join(f'         <artifact name="{name}">\n            <sha256 value="{files[name]["sha256"]}" origin="candidate.json"/>\n'
+                          '         </artifact>\n' for name in sdk)
+        metadata.write_text(text.replace('   </components>', f'      <component group="dev.everstate" name="everstate-sdk" version="{version}">\n'
+                                         f'{entries}      </component>\n   </components>'), encoding='utf-8')
+        try:
+            run([str(pathlib.Path(__file__).resolve().parents[1] / 'server/gradlew'), '-p', str(project), '--no-daemon', '--quiet', '--dependency-verification=strict',
+                 f'-PcandidateRepository={repository.as_uri()}', f'-PsdkVersion={version}', f'-PresolutionOutput={listing}',
+                 'resolveCandidateSdk'], check=True)
+        except subprocess.CalledProcessError as error:
+            raise ValueError(f'SDK POM resolution failed (exit code {error.returncode})') from error
+        resolved = []
+        for line in listing.read_text(encoding='utf-8').splitlines():
+            group, name, module_version, path = line.split('\t')
+            path = pathlib.Path(path)
+            resolved.append(({'module': f'{group}:{name}:{module_version}', 'file': path.name, 'sha256': digest(path)}, path))
+        artifacts = [artifact for artifact, _ in resolved]
+        errors = compare_resolution(artifacts, candidate)
+        require(not errors, 'SDK POM resolution differs from the candidate:\n' + '\n'.join(errors))
+        (out / 'libraries').mkdir(parents=True)
+        for artifact, path in resolved:
+            shutil.copy2(path, out / 'libraries' / artifact['file'])
+    write_json(out / 'resolution.json', {
+        'schemaVersion': 1, 'notice': UNSIGNED, 'candidateSha256': expected.candidate_sha256, 'version': version,
+        'sdkPomSha256': files[sdk[1]]['sha256'], 'method': 'Gradle, published POM only (Gradle module metadata ignored), '
+        'candidate repository for dev.everstate only, Maven Central for the rest, strict dependency verification', 'artifacts': artifacts})
+    return artifacts
+
+
+def record(root, reports, out, expected, platform, checks, consumer, resolution):
     candidate = check(root, expected)
     require(platform in PLATFORMS, 'Unsupported platform: ' + platform)
     require(not out.exists(), 'Verification record already exists: ' + str(out))
     require(root.resolve() not in out.resolve().parents, 'Verification records are never written into the candidate')
     results, facts, errors = dict(value.split('=', 1) for value in checks), {}, []
-    for name in ('health', 'sdk-consumer'):
+    for name in ('health', 'sdk-resolution', 'sdk-consumer'):
         if results.get(name) != '0':
             errors.append(f'Check {name} did not pass (exit code {results.get(name)})')
     try:
@@ -259,6 +340,19 @@ def record(root, reports, out, expected, platform, checks, consumer):
             errors.append('SDK consumer used other files than the candidate')
     except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError, tarfile.TarError) as error:
         errors.append(f'Incomplete verification evidence: {type(error).__name__}: {error}')
+    try:
+        # What the POM resolved must be what was scanned and what the consumer ran on.
+        resolved = read_json(resolution)
+        errors += compare_resolution(resolved['artifacts'], candidate)
+        scanned, measured = read_json(reports / 'manifest.json')['sha256'], read_json(consumer)
+        errors += [f"Resolved {artifact['file']} is not the scanned file" for artifact in resolved['artifacts']
+                   if scanned.get('sdk-artifact/' + artifact['file']) != artifact['sha256']]
+        used = {**measured['runtimeLibrarySha256'], f"everstate-sdk-{candidate['version']}.jar": measured['sdkJarSha256']}
+        if used != {artifact['file']: artifact['sha256'] for artifact in resolved['artifacts']}:
+            errors.append('SDK consumer did not run on the files resolved from the POM')
+        facts['sdkResolution'] = resolved['artifacts']
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+        errors.append(f'Incomplete SDK resolution evidence: {type(error).__name__}: {error}')
     outcome = FAILED if errors else BLOCKED if facts['unwaivedFindings'] else PASSED
     write_json(out, {
         'schemaVersion': 1, 'notice': UNSIGNED, 'candidateSha256': expected.candidate_sha256, 'version': candidate['version'],
@@ -328,6 +422,10 @@ def main():
     command.add_argument('--platform', required=True)
     command.add_argument('--check', action='append', default=[], dest='checks')
     command.add_argument('--sdk-consumer', type=pathlib.Path, required=True)
+    command.add_argument('--sdk-resolution', type=pathlib.Path, required=True)
+    command = commands.add_parser('resolve-sdk', parents=[expected])
+    command.add_argument('dir', type=pathlib.Path)
+    command.add_argument('out', type=pathlib.Path)
     command = commands.add_parser('conclude', parents=[expected])
     command.add_argument('out', type=pathlib.Path)
     command.add_argument('records', type=pathlib.Path, nargs='+')
@@ -344,8 +442,12 @@ def main():
             check(args.dir, args)
             print('Candidate files match candidate.json and the expected source, version and run')
         elif args.command == 'record':
-            outcome = record(args.dir, args.reports, args.out, args, args.platform, args.checks, args.sdk_consumer)
+            outcome = record(args.dir, args.reports, args.out, args, args.platform, args.checks, args.sdk_consumer, args.sdk_resolution)
             print(f'{args.platform}: {outcome}')
+        elif args.command == 'resolve-sdk':
+            for artifact in resolve_sdk(args.dir, args.out, args):
+                print(f"{artifact['module']} {artifact['sha256']}")
+            print('SDK POM resolves exactly the candidate SDK JAR and runtime libraries')
         elif args.command == 'conclude':
             outcome = conclude(args.out, args.records, args)
             print(outcome)

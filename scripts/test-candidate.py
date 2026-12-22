@@ -215,17 +215,21 @@ class CandidateTest(unittest.TestCase):
         (self.reports / 'manifest.json').write_text(json.dumps(self.scan_manifest))
         self.gate['manifestSha256'] = sha((self.reports / 'manifest.json').read_bytes())
         (self.reports / 'gate-result.json').write_text(json.dumps(self.gate))
-        document = json.loads((self.root / 'candidate.json').read_text())
-        (self.base / 'consumer.json').write_text(json.dumps({'serverJarSha256': document['files']['everstate-server.jar']['sha256'],
-                                                             'sdkJarSha256': document['files'][SDK_JAR]['sha256']}))
+        files = json.loads((self.root / 'candidate.json').read_text())['files']
+        library = files['sdk-runtime/jackson-databind-1.jar']['sha256']
+        (self.base / 'consumer.json').write_text(json.dumps({'serverJarSha256': files['everstate-server.jar']['sha256'],
+                                                             'sdkJarSha256': files[SDK_JAR]['sha256'], 'runtimeLibrarySha256': {'jackson-databind-1.jar': library}}))
+        self.resolved = [{'module': f'dev.everstate:everstate-sdk:{VERSION}', 'file': SDK_JAR, 'sha256': files[SDK_JAR]['sha256']},
+                         {'module': 'com.fasterxml.jackson.core:jackson-databind:1', 'file': 'jackson-databind-1.jar', 'sha256': library}]
+        (self.base / 'resolution.json').write_text(json.dumps({'artifacts': self.resolved}))
 
     def record(self, platform='linux/arm64', **checks):
         out = self.base / candidate.record_name(platform)
         out.unlink(missing_ok=True)
         scan = '1' if self.gate['errors'] or self.gate['unwaived'] else '0'
-        results = {'scan': scan, 'health': '0', 'sdk-consumer': '0', **checks}
+        results = {'scan': scan, 'health': '0', 'sdk-resolution': '0', 'sdk-consumer': '0', **checks}
         outcome = candidate.record(self.root, self.reports, out, self.expected, platform, [f'{name}={code}' for name, code in results.items()],
-                                   self.base / 'consumer.json')
+                                   self.base / 'consumer.json', self.base / 'resolution.json')
         document = json.loads(out.read_text())
         self.assertEqual(outcome, document['outcome'])
         return document
@@ -295,7 +299,7 @@ class CandidateTest(unittest.TestCase):
         self.write_scan()
         (self.base / 'consumer.json').unlink()
         self.failed('Incomplete verification evidence')
-        for name in ('health', 'sdk-consumer'):
+        for name in ('health', 'sdk-resolution', 'sdk-consumer'):
             with self.subTest(check=name):
                 self.write_scan()
                 self.failed(f'Check {name} did not pass', **{name: '1'})
@@ -309,11 +313,81 @@ class CandidateTest(unittest.TestCase):
         self.save_scan()
         self.failed('No external image was scanned')
 
+    def test_pom_resolution_must_be_exactly_the_candidate_files(self):
+        self.write_scan()
+        document, (sdk, library) = candidate.check(self.root, self.expected), self.resolved
+        self.assertEqual(candidate.compare_resolution(self.resolved, document), [])
+        other = {'module': 'com.fasterxml.jackson.core:jackson-databind:2', 'file': 'jackson-databind-2.jar', 'sha256': '0' * 64}
+        extra = {'module': 'org.example:extra:1', 'file': 'extra-1.jar', 'sha256': '1' * 64}
+        cases = {
+            'version mismatch': ([sdk, other], 'jackson-databind:2, which is not a candidate file[\\s\\S]*jackson-databind-1.jar is not resolved'),
+            'added': ([sdk, library, extra], 'org.example:extra:1, which is not a candidate file'),
+            'missing': ([sdk], 'jackson-databind-1.jar is not resolved'),
+            'missing SDK': ([library], re.escape(SDK_JAR) + ' is not resolved'),
+            'checksum': ([sdk, {**library, 'sha256': '2' * 64}], 'jackson-databind-1.jar differs from the candidate'),
+            'other SDK': ([{**sdk, 'module': 'dev.everstate:everstate-sdk:0.1.0-alpha.8'}, library], 'expected dev.everstate:everstate-sdk:'),
+            'classifier': ([sdk, {**library, 'file': 'jackson-databind-1-tests.jar'}], 'not as its plain JAR'),
+            'twice': ([sdk, library, library], 'twice'),
+        }
+        for name, (artifacts, message) in cases.items():
+            with self.subTest(name=name):
+                self.assertRegex('\n'.join(candidate.compare_resolution(artifacts, document)), message)
+        # The record checks the resolution again, against the scan and against what the consumer ran on.
+        self.resolved[1] = {**library, 'sha256': '2' * 64}
+        (self.base / 'resolution.json').write_text(json.dumps({'artifacts': self.resolved}))
+        self.failed('differs from the candidate file[\\s\\S]*is not the scanned file[\\s\\S]*did not run on the files resolved')
+        self.write_scan()
+        consumer = json.loads((self.base / 'consumer.json').read_text())
+        (self.base / 'consumer.json').write_text(json.dumps({**consumer, 'runtimeLibrarySha256': {'jackson-databind-1.jar': '3' * 64}}))
+        self.failed('did not run on the files resolved from the POM')
+        self.write_scan()
+        (self.base / 'resolution.json').unlink()
+        self.failed('Incomplete SDK resolution evidence')
+
+    def test_resolve_sdk_uses_only_the_pom_and_fails_closed(self):
+        calls = []
+
+        def gradle(lines=None, code=0):
+            def run(arguments, check):
+                options = dict(argument[2:].split('=', 1) for argument in arguments if argument.startswith('-P'))
+                project = pathlib.Path(arguments[arguments.index('-p') + 1])
+                calls.append({'arguments': arguments, 'metadata': (project / 'gradle/verification-metadata.xml').read_text(),
+                              'repository': sorted(path.name for path in pathlib.Path(options['candidateRepository'].removeprefix('file://')).rglob('*') if path.is_file())})
+                if code:
+                    raise subprocess.CalledProcessError(code, arguments)
+                pathlib.Path(options['resolutionOutput']).write_text(''.join(line + '\n' for line in lines))
+            return run
+        sdk = f'dev.everstate\teverstate-sdk\t{VERSION}\t{self.root / SDK_JAR}'
+        library = f'com.fasterxml.jackson.core\tjackson-databind\t1\t{self.root / "sdk-runtime/jackson-databind-1.jar"}'
+        out = self.base / 'resolution'
+        artifacts = candidate.resolve_sdk(self.root, out, self.expected, gradle([sdk, library]))
+        self.assertEqual([artifact['file'] for artifact in artifacts], [SDK_JAR, 'jackson-databind-1.jar'])
+        self.assertEqual(json.loads((out / 'resolution.json').read_text())['artifacts'], artifacts)
+        self.assertEqual((out / 'libraries/jackson-databind-1.jar').read_bytes(), b'library')
+        files = json.loads((self.root / 'candidate.json').read_text())['files']
+        self.assertEqual(calls[0]['repository'], [SDK_JAR, SDK_POM])
+        self.assertIn('--dependency-verification=strict', calls[0]['arguments'])
+        for name in (SDK_JAR, SDK_POM):
+            self.assertIn(f'<artifact name="{name}">\n            <sha256 value="{files[name]["sha256"]}"', calls[0]['metadata'])
+        with self.assertRaisesRegex(ValueError, 'already exists'):
+            candidate.resolve_sdk(self.root, out, self.expected, gradle([sdk, library]))
+        with self.assertRaisesRegex(ValueError, 'never written into the candidate'):
+            candidate.resolve_sdk(self.root, self.root / 'resolution', self.expected, gradle([sdk, library]))
+        for name, run, message in (('resolution error', gradle(code=1), 'resolution failed'),
+                                   ('extra dependency', gradle([sdk, library, f'org.example\textra\t1\t{self.root / SDK_POM}']), 'differs from the candidate'),
+                                   ('missing dependency', gradle([sdk]), 'differs from the candidate')):
+            with self.subTest(name=name):
+                target = self.base / name
+                with self.assertRaisesRegex(ValueError, message):
+                    candidate.resolve_sdk(self.root, target, self.expected, run)
+                self.assertFalse(target.exists())
+
     def test_record_is_not_written_into_the_candidate_or_over_another(self):
         self.write_scan()
         for out, message in ((self.root / 'record.json', 'never written into'), (self.base / 'consumer.json', 'already exists')):
             with self.assertRaisesRegex(ValueError, message):
-                candidate.record(self.root, self.reports, out, self.expected, 'linux/arm64', [], self.base / 'consumer.json')
+                candidate.record(self.root, self.reports, out, self.expected, 'linux/arm64', [], self.base / 'consumer.json',
+                                 self.base / 'resolution.json')
 
     def test_conclusion_needs_both_platforms_of_one_candidate(self):
         paths, summary = [], self.base / 'verification.json'
@@ -391,6 +465,19 @@ class WorkflowTest(unittest.TestCase):
         self.assertNotRegex(code, r'path:.*reports')
         for block in re.findall(r'(?m)^( *)(?:- )?run: \|\n((?:\1 {2,}.*\n|\n)+)', code):
             self.assertNotIn('${{ inputs.', block[1])
+
+    def test_sdk_consumer_build_resolves_from_the_pom_only(self):
+        consumer = SCRIPTS / 'sdk-pom-consumer'
+        code = re.sub(r'(?m)^\s*//.*$', '', (consumer / 'build.gradle.kts').read_text())
+        self.assertEqual(code.count('metadataSources { mavenPom(); ignoreGradleMetadataRedirection() }'), 2)
+        self.assertEqual(code.count('maven {') + code.count('mavenCentral'), 2)
+        self.assertIn('includeGroup("dev.everstate")', code)
+        self.assertNotRegex(code, r'dependencyLocking|resolutionStrategy|substitut|constraints|platform\(|lenient|mavenLocal|artifact\(\)|resolvedConfiguration')
+        metadata = (consumer / 'gradle/verification-metadata.xml').read_text()
+        self.assertIn('<verify-metadata>true</verify-metadata>', metadata)
+        self.assertNotRegex(metadata, r'dev\.everstate|trusted-artifacts|<trust ')
+        self.assertEqual(sorted(path.relative_to(consumer).as_posix() for path in consumer.rglob('*') if path.is_file()),
+                         ['build.gradle.kts', 'gradle/verification-metadata.xml', 'settings.gradle.kts'])
 
 
 if __name__ == '__main__':
