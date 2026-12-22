@@ -15,8 +15,21 @@ def read_json(path):
 
 
 def check(reports, exceptions_path):
+    # Findings are kept apart from errors in gate-result.json: a scan that found something is not a scan that failed.
+    gate = {'manifestSha256': None, 'errors': [], 'unwaived': []}
+    try:
+        inspect(reports, exceptions_path, gate)
+    except (OSError, ValueError, KeyError, TypeError, IndexError, zipfile.BadZipFile, ElementTree.ParseError) as error:
+        gate['errors'].append(f'{type(error).__name__}: {error}')
+    (reports / 'gate-result.json').write_text(json.dumps(gate, indent=2) + '\n', encoding='utf-8')
+    if gate['errors'] or gate['unwaived']:
+        raise ValueError('\n'.join(gate['errors'] + ['Unwaived HIGH/CRITICAL: ' + ' | '.join(identity) for identity in gate['unwaived']]))
+
+
+def inspect(reports, exceptions_path, gate):
     manifest = read_json(reports / 'manifest.json')
-    errors = []
+    gate['manifestSha256'] = hashlib.sha256((reports / 'manifest.json').read_bytes()).hexdigest()
+    errors = gate['errors']
     if manifest.get('schemaVersion') != 2:
         errors.append('Unsupported evidence manifest')
     source = manifest.get('source') or {}
@@ -257,10 +270,9 @@ def check(reports, exceptions_path):
                 total_findings += 1
                 identity = (vulnerability['VulnerabilityID'], vulnerability['PkgName'], vulnerability['InstalledVersion'], scan['scope'])
                 if identity not in allowed:
-                    errors.append('Unwaived HIGH/CRITICAL: ' + ' | '.join(identity))
-    if errors:
-        raise ValueError('\n'.join(errors))
-    print(f'Supply-chain gate passed: {len(scans)} scans, {len(inventory)} packaged libraries, {total_findings} HIGH/CRITICAL findings matched exact exceptions')
+                    gate['unwaived'].append(identity)
+    if not errors and not gate['unwaived']:
+        print(f'Supply-chain gate passed: {len(scans)} scans, {len(inventory)} packaged libraries, {total_findings} HIGH/CRITICAL findings matched exact exceptions')
 
 
 if __name__ == '__main__':

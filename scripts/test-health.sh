@@ -23,6 +23,16 @@ services:
       - "127.0.0.1::8080"
 YAML
 export COMPOSE_FILE="$root/compose.yaml:$root/compose.app.yaml:$temporary/ports.yaml"
+if [[ -n "${HEALTH_IMAGE:-}" ]]; then
+  # Release candidates: run this image as it is, without a build.
+  {
+    echo services:
+    for service in migrate server; do
+      printf '  %s: {build: !reset null, image: "%s", platform: "%s", pull_policy: never}\n' "$service" "$HEALTH_IMAGE" "${HEALTH_PLATFORM:?}"
+    done
+  } > "$temporary/image.yaml"
+  COMPOSE_FILE="$COMPOSE_FILE:$temporary/image.yaml"
+fi
 docker compose up -d --wait journal-db
 bash scripts/init-runtime.sh
 docker compose up -d --build server
@@ -49,6 +59,9 @@ grep -qi '^Cache-Control: no-store' "$temporary/headers"
 grep -qi '^X-Content-Type-Options: nosniff' "$temporary/headers"
 test "$(status /v1/journal/installation/one)" = 401
 server_id="$(docker compose ps -q server)"
+if [[ -n "${HEALTH_IMAGE:-}" ]]; then
+  test "$(docker inspect --format '{{.Image}}' "$server_id")" = "$(docker image inspect --format '{{.Id}}' "$HEALTH_IMAGE")"
+fi
 started="$(docker inspect --format '{{.State.StartedAt}}' "$server_id")"
 docker compose stop journal-db
 test "$(status /health/live)" = 200

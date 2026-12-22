@@ -1,6 +1,15 @@
 # Project status
 
-2026-12-21 — Release packaging, Phase 1 (owner-approved; this PR). Packaging, licence files and the accuracy of existing checks only: no product, API, schema or Digest v1 change, no release, signing, tag or publication.
+2026-12-22 — Release candidate build and verification, Phase 2 (owner-approved; this PR). Build once, preserve, verify the same files; no signing, tag, release, publication or candidate selection, and no product, API, schema or Digest v1 change.
+- New: `candidate.json` manifest, `scripts/build-candidate.sh`, `scripts/verify-candidate.sh`, `scripts/candidate.py` and the dispatch-only workflow `release-candidate.yml` with `contents: read`. Details, limits and the Phase 3 connection: `docs/architecture/supply-chain.md`.
+- The gate now writes findings and errors apart; its rules are unchanged.
+- Tried locally on ARM64 and emulated AMD64. **No hosted candidate run was made**; each needs its own approval, because its artifacts would be public.
+- Phase 1 is complete: PR #111 was merged into `integration/core-alpha` as `b658063` on 2026-12-22 (KST), same tree as the tested `aff0fdb`. It covered versioning, licence files, notices, the SDK POM and the gate checks for them.
+- Supply Chain: 96 / 39 (`f1491fc`, DB 2026-12-20) → 90 / 38 (`aff0fdb`, DB 2026-12-21). All 6 are CVE-2026-97047, reclassified from HIGH to MEDIUM in the scanner database. No vulnerability was fixed and no NOT_AFFECTED decision was made. The earlier baseline stays recorded.
+- Open: the four legal questions in `supply-chain.md`; Alpha Release Gate item 6 is not met; how to keep raw hosted scanner reports is a proposal only.
+- Supply Chain and the Alpha Release Gate stay BLOCKED; the feature freeze stays; Tier 2/3 not performed; TD-09 Partial; TD-12 Deferred.
+
+2026-12-21 — Release packaging, Phase 1 (owner-approved; PR #111, merged as `b658063`). Packaging, licence files and the accuracy of existing checks only: no product, API, schema or Digest v1 change, no release, signing, tag or publication.
 - One version for server and SDK in the root `VERSION` file (`0.1.0-alpha-SNAPSHOT`; candidates use `0.1.0-alpha.N`). The server JAR records it as `Implementation-Version` and keeps its file name.
 - The server JAR embeds `LICENSE`, `NOTICE` and `THIRD-PARTY-NOTICES`; the SDK JAR embeds `LICENSE` and `NOTICE`; the SDK build generates a POM. The Docker build reads these files through a named build context.
 - The Supply Chain gate now also binds the server SBOM to the JAR digest and checks licence files, notice coverage of every bundled JAR, matching versions and the SDK POM.
@@ -29,7 +38,7 @@ Follow-up order decided by the owner on 2026-12-20; each step needs its own appr
 1. Security patch: merged (PR #108).
 2. Remove Ryuk and the unused Alpine helper image: merged (PR #109).
 3. Policy and document alignment: merged (PR #110, `e5f3534`): the limited freeze exceptions of PRs #103-#106, the RC wording, outdated status text, and the Rust review candidate (PROPOSED / NOT APPROVED FOR IMPLEMENTATION).
-4. Release artifacts and signed provenance. Phase 1 (packaging and licence files) is the 2026-12-21 entry above; signing is a later, separately approved step. Signed provenance stays an Alpha release requirement.
+4. Release artifacts and signed provenance. Phase 1 (packaging and licence files) is merged (PR #111, `b658063`); Phase 2 (candidate build and verification) is the 2026-12-22 entry above; signing is a later, separately approved step. Signed provenance stays an Alpha release requirement.
 5. Upstream image refresh, then reassessment of the 31 gosu findings. They are NOT_AFFECTED candidates only; no exception is approved.
 
 2026-12-20 — Post-restore recovery validation and follow-up documentation (docs only). The validation ran locally on `67d9437` with synthetic data and real `pg_dump`/`pg_restore`: 54 of 56 checks passed at first. The 2 failures were wrong expectations in the test harness: they expected a row written after the backup, and never journaled, to survive the restore. The expectations were corrected and the affected checks rerun; they pass. No Core Alpha blocking defect found. Not verified: physical backup, PITR, replica promotion, writes continuing during snapshot capture, the recovery flow through NGINX/TLS or driven by the SDK (CI covers an SDK restore walkthrough), first-time users, and production-grade failure domains. It is not a release approval. Documentation added:

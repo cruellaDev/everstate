@@ -6,6 +6,8 @@ platform=${SCAN_PLATFORM:-linux/amd64}
 reports=${SUPPLY_CHAIN_REPORT_DIR:-$root/server/build/supply-chain}
 scanner='aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36'
 cache=${TRIVY_CACHE_DIR:-everstate-trivy-cache}
+# Set by verify-candidate.sh: scan these fixed files and build the image from this JAR. Nothing is built from source.
+candidate=${CANDIDATE_DIR:-}
 mkdir -p "$reports"
 reports=$(cd "$reports" && pwd)
 temporary=$(mktemp -d)
@@ -16,16 +18,24 @@ cleanup() {
   rm -rf "$temporary"
 }
 trap cleanup EXIT
-rm -f "$reports/manifest.json"
+rm -f "$reports/manifest.json" "$reports/gate-result.json"
 mkdir -p "$temporary/artifact" "$temporary/sdk-artifact"
 bash scripts/verify-wrapper.sh
-./server/gradlew --no-daemon -p sdk --dependency-verification=strict stageAudit
-cp sdk/build/supply-chain/artifact/*.jar "$temporary/sdk-artifact/"
+if [ -n "$candidate" ]; then
+  cp "$candidate"/everstate-sdk-*.jar "$candidate"/sdk-runtime/*.jar "$temporary/sdk-artifact/"
+  sdk_inventory="$candidate/sdk-runtime-libraries.json"
+  sdk_pom=$(echo "$candidate"/everstate-sdk-*.pom)
+else
+  ./server/gradlew --no-daemon -p sdk --dependency-verification=strict stageAudit
+  cp sdk/build/supply-chain/artifact/*.jar "$temporary/sdk-artifact/"
+  sdk_inventory=sdk/build/supply-chain/runtime-libraries.json
+  sdk_pom=sdk/build/publications/sdk/pom-default.xml
+fi
 mkdir -p "$reports/sdk-artifact"
 find "$reports/sdk-artifact" -maxdepth 1 -type f -name '*.jar' -delete
 cp "$temporary/sdk-artifact/"*.jar "$reports/sdk-artifact/"
-cp sdk/build/supply-chain/runtime-libraries.json "$reports/sdk-runtime-libraries.json"
-cp sdk/build/publications/sdk/pom-default.xml "$reports/sdk.pom"
+cp "$sdk_inventory" "$reports/sdk-runtime-libraries.json"
+cp "$sdk_pom" "$reports/sdk.pom"
 trivy() {
   docker run --rm --platform "$platform" \
     -e TRIVY_DISABLE_TELEMETRY=true \
@@ -41,7 +51,14 @@ trivy fs --no-progress --scanners vuln --include-dev-deps --list-all-pkgs --igno
   --skip-dirs /source/server/.gradle --skip-dirs /source/tests/browser/node_modules \
   --skip-dirs /source/sdk/build --skip-dirs /source/sdk/.gradle --skip-dirs /source/sdk/.kotlin \
   --skip-dirs /source/work --format json --output /reports/source.json /source
-docker build --platform "$platform" --build-context legal=. -t "$image" server
+build_contexts=(--build-context legal=.)
+if [ -n "$candidate" ]; then
+  # This context replaces the Dockerfile stage "build", so Gradle does not run.
+  mkdir -p "$temporary/stage/app/build/libs"
+  cp "$candidate/everstate-server.jar" "$temporary/stage/app/build/libs/"
+  build_contexts+=(--build-context "build=$temporary/stage")
+fi
+docker build --platform "$platform" "${build_contexts[@]}" -t "$image" server
 container=$(docker create --platform "$platform" "$image")
 docker cp "$container:/app/server.jar" "$temporary/artifact/server.jar"
 cp "$temporary/artifact/server.jar" "$reports/server.jar"
@@ -52,12 +69,17 @@ docker rm "$container" >/dev/null
 container=''
 trivy rootfs --no-progress --scanners vuln --list-all-pkgs --ignorefile /dev/null \
   --format json --output /reports/artifact.json /artifact
-trivy rootfs --no-progress --scanners vuln --ignorefile /dev/null \
-  --format cyclonedx --output /reports/server.cdx.json /artifact
+if [ -n "$candidate" ]; then
+  cp "$candidate/everstate-server.cdx.json" "$reports/server.cdx.json"
+  cp "$candidate/everstate-sdk.cdx.json" "$reports/sdk.cdx.json"
+else
+  trivy rootfs --no-progress --scanners vuln --ignorefile /dev/null \
+    --format cyclonedx --output /reports/server.cdx.json /artifact
+  trivy rootfs --no-progress --scanners vuln --ignorefile /dev/null \
+    --format cyclonedx --output /reports/sdk.cdx.json /sdk-artifact
+fi
 trivy rootfs --no-progress --scanners vuln --list-all-pkgs --ignorefile /dev/null \
   --format json --output /reports/sdk-artifact.json /sdk-artifact
-trivy rootfs --no-progress --scanners vuln --ignorefile /dev/null \
-  --format cyclonedx --output /reports/sdk.cdx.json /sdk-artifact
 trivy image --no-progress --scanners vuln --list-all-pkgs --ignorefile /dev/null \
   --input /reports/runtime-image.tar --format json --output /reports/runtime.json
 python3 scripts/image-inventory.py "$root" "$scanner" > "$reports/external-images.json"
