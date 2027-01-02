@@ -68,8 +68,10 @@ class SupplyChainPolicyTest(unittest.TestCase):
             'META-INF/MANIFEST.MF': 'Manifest-Version: 1.0\nImplementation-Version: 0.1.0-alpha-SNAPSHOT\n',
             'META-INF/LICENSE': 'licence', 'META-INF/NOTICE': 'notice',
             'META-INF/THIRD-PARTY-NOTICES': ''.join(name + ' | coordinate | licence | location\n'
-                                                    for name in self.manifest['artifactLibraries']),
+                                                    for name in self.manifest['artifactLibraries'])
+                                            + '\n--- META-INF/NOTICE ---\nSpring Boot\n  Copyright 2012-present the original authors\n--- end ---\n',
         }
+        self.library_notice = 'Spring Boot\nCopyright 2012-present   the original authors\n'
         self.sdk_meta = {'META-INF/LICENSE': 'licence', 'META-INF/NOTICE': 'notice'}
         self.pom = ('<project xmlns="http://maven.apache.org/POM/4.0.0"><groupId>dev.everstate</groupId>'
                     '<artifactId>everstate-sdk</artifactId><version>0.1.0-alpha-SNAPSHOT</version>'
@@ -149,8 +151,13 @@ class SupplyChainPolicyTest(unittest.TestCase):
     def artifact_bytes(self):
         output = io.BytesIO()
         with zipfile.ZipFile(output, 'w') as archive:
-            for name in self.manifest['artifactLibraries']:
-                archive.writestr(zipfile.ZipInfo('BOOT-INF/lib/' + name), b'fixture')
+            for index, name in enumerate(self.manifest['artifactLibraries']):
+                library = io.BytesIO()
+                with zipfile.ZipFile(library, 'w') as jar:
+                    jar.writestr(zipfile.ZipInfo('META-INF/MANIFEST.MF'), 'Manifest-Version: 1.0\n')
+                    if index == 0:
+                        jar.writestr(zipfile.ZipInfo('META-INF/NOTICE'), self.library_notice)
+                archive.writestr(zipfile.ZipInfo('BOOT-INF/lib/' + name), library.getvalue())
             for name, text in self.server_meta.items():
                 archive.writestr(zipfile.ZipInfo(name), text)
         return output.getvalue()
@@ -169,6 +176,16 @@ class SupplyChainPolicyTest(unittest.TestCase):
         self.server_meta['META-INF/THIRD-PARTY-NOTICES'] = notices + 'removed-1.0.jar | coordinate | licence | location\n'
         self.write_evidence()
         self.assert_rejected('not packaged removed-1.0.jar')
+        # Each packaged JAR's NOTICE text must be reproduced; spacing may differ, words may not.
+        first = self.manifest['artifactLibraries'][0]
+        for changed in (notices.replace('original authors', 'authors'), notices.split('\n--- META-INF/NOTICE ---')[0]):
+            with self.subTest(changed=changed[-40:]):
+                self.server_meta['META-INF/THIRD-PARTY-NOTICES'] = changed
+                self.write_evidence()
+                self.assert_rejected(f'Third-party notices lack NOTICE text of: {first}!/META-INF/NOTICE')
+        self.server_meta['META-INF/THIRD-PARTY-NOTICES'] = notices
+        self.write_evidence()
+        self.assertEqual(self.run_gate().returncode, 0)
 
     def test_server_version_and_sbom_are_bound_to_the_jar(self):
         self.server_meta['META-INF/MANIFEST.MF'] = 'Manifest-Version: 1.0\nImplementation-Version: 0.1.0-alpha.1\n'

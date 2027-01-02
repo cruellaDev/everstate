@@ -1,5 +1,11 @@
 # Project status
 
+2027-01-03 — Licence notices (owner-approved; this PR). Documentation and the Supply Chain gate's notice check only: no product, API, schema, dependency or image change, and no change to the Supply Chain findings rules or waivers.
+- `THIRD-PARTY-NOTICES`: EPL-2.0 chosen and stated for logback 1.6.8 and jakarta.annotation-api 3.0.0, with the EPL-2.0 §3.1(a) source statement and the SHA-256 of each sources JAR; section 5 reproduces the 36 NOTICE files of the packaged JARs (13 distinct texts) unchanged; the Kotlin attributions name where the code is in the JARs.
+- The Supply Chain gate now fails when a packaged JAR's NOTICE text is missing from `THIRD-PARTY-NOTICES`.
+- `supply-chain.md` corrects the EPL citation (§3.1(a), not §3.2) and records what each licence question now covers, the public Actions artifact case and what stays open. Alpha Release Gate item 6 stays **not met**; the legal questions stay open, and container-image licences are assessed before any image release.
+- Supply Chain and the Alpha Release Gate stay BLOCKED (latest 91 / 39; baseline 90 / 38 recorded apart); the feature freeze stays; Tier 2/3 not performed; SLSA Build L2 not proven; release engineering scope frozen.
+
 2026-12-27 — Signed provenance, Phase 3 (owner-approved; this PR). Release engineering only: no product, API, schema or Digest v1 change, no change to normal CI, the Supply Chain gate rules or waivers.
 - New `attest` job in `release-candidate.yml`. It starts only after a `PASSED` conclusion and an owner approval of the `release-attestation` environment. It runs no repository code, checks the verified files by artifact ID and digest, and signs SLSA build provenance for them (`actions/attest` v4.2.2). Only this job has `id-token: write` and `attestations: write`.
 - The build job (with `actions: read` added) stops unless the environment matches the approved policy exactly: the owner as the only required reviewer, self-review allowed, no administrator bypass (`can_admins_bypass`, not in the documented schema, so missing means stop), and the `main` branch only. It does not exist yet, and the owner certificate is not registered, so no candidate run can succeed. Whether the hosted token can read the environment is not verified until a real candidate run.
