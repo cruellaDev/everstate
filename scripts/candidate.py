@@ -17,7 +17,8 @@
                                                for the owner: decrypt and check sealed evidence
   candidate.py fetch DIR ARTIFACT_ID --digest sha256:... EXPECTED
                                                download a candidate from another run and check it
-  candidate.py attestation-environment FILE    check the owner approval boundary of the signing job (GitHub API response)
+  candidate.py attestation-environment FILE POLICIES --owner O
+                                               check the owner approval boundary of the signing job (GitHub API responses)
   candidate.py verify-release DIR --repository R --source-sha SHA --version V
                                                for a consumer: check released files, their candidate and verification
                                                records, and the signed provenance of each with the GitHub CLI
@@ -542,14 +543,25 @@ def fetch(root, artifact_id, archive_digest, expected, api=None):
     return check(root, expected)
 
 
-def attestation_environment(document):
-    """The owner approval boundary of the attest job. GitHub creates a missing environment without any rule when a job names it,
-    so a run stops unless the environment already exists with required reviewers and a deployment branch restriction."""
+def attestation_environment(document, policies, owner):
+    """The owner approval boundary of the attest job, from GET .../environments/release-attestation and its deployment-branch-policies.
+    GitHub creates a missing environment without any rule when a job names it, so a run stops unless the environment matches the
+    approved policy exactly: the repository owner as the only required reviewer, self-review allowed (one reviewer), no administrator
+    bypass, and deployments from the main branch only. can_admins_bypass is in the real response but not in the documented schema:
+    a missing value is a rejection. This is a check before the build, not the protection itself: GitHub enforces the rules."""
     require(document.get('name') == ATTESTATION_ENVIRONMENT, f'Not the {ATTESTATION_ENVIRONMENT} environment')
-    reviewers = [rule for rule in document.get('protection_rules') or [] if rule.get('type') == 'required_reviewers' and rule.get('reviewers')]
-    require(reviewers, f'Environment {ATTESTATION_ENVIRONMENT} has no required reviewers')
-    require(document.get('deployment_branch_policy'), f'Environment {ATTESTATION_ENVIRONMENT} allows every branch')
-    return {'reviewers': len(reviewers[0]['reviewers']), 'preventSelfReview': reviewers[0].get('prevent_self_review') is True}
+    rules = [rule for rule in document.get('protection_rules') or [] if rule.get('type') == 'required_reviewers']
+    require(len(rules) == 1 and len(rules[0].get('reviewers') or []) == 1, f'Environment {ATTESTATION_ENVIRONMENT} must have one required reviewer')
+    reviewer = rules[0]['reviewers'][0]
+    require(reviewer.get('type') == 'User' and isinstance((reviewer.get('reviewer') or {}).get('login'), str)
+            and reviewer['reviewer']['login'].casefold() == owner.casefold(), f'The required reviewer must be the repository owner {owner}')
+    require(rules[0].get('prevent_self_review') is False, 'Self-review must be allowed while the owner is the only reviewer')
+    require(document.get('can_admins_bypass') is False, f'Administrators can bypass {ATTESTATION_ENVIRONMENT}, or it cannot be confirmed')
+    require(document.get('deployment_branch_policy') == {'protected_branches': False, 'custom_branch_policies': True},
+            f'Environment {ATTESTATION_ENVIRONMENT} must allow selected branches only')
+    require(policies.get('total_count') == 1 and [{key: policy.get(key) for key in ('name', 'type')} for policy in policies.get('branch_policies') or []]
+            == [{'name': 'main', 'type': 'branch'}], f'Environment {ATTESTATION_ENVIRONMENT} must allow the main branch only')
+    return {'reviewer': reviewer['reviewer']['login']}
 
 
 def provenance_matches(entry, subject_sha256, repository, source_sha, run_id):
@@ -649,6 +661,8 @@ def main():
     command.add_argument('--digest', required=True)
     command = commands.add_parser('attestation-environment')
     command.add_argument('file', type=pathlib.Path)
+    command.add_argument('policies', type=pathlib.Path)
+    command.add_argument('--owner', required=True)
     command = commands.add_parser('verify-release')
     command.add_argument('dir', type=pathlib.Path)
     for name in ('repository', 'source-sha', 'version'):
@@ -681,9 +695,9 @@ def main():
             document = unseal(args.seal, args.ciphertext, args.out, args.key, args.recipient, args.candidate_sha256)
             print(f"Unsealed {len(document['files'])} files; every digest matches")
         elif args.command == 'attestation-environment':
-            boundary = attestation_environment(read_json(args.file))
-            print(f"{ATTESTATION_ENVIRONMENT}: {boundary['reviewers']} required reviewer(s), branch restriction set, "
-                  f"self-review {'prevented' if boundary['preventSelfReview'] else 'allowed'}")
+            boundary = attestation_environment(read_json(args.file), read_json(args.policies), args.owner)
+            print(f"{ATTESTATION_ENVIRONMENT}: required reviewer {boundary['reviewer']} only, self-review allowed, "
+                  'no administrator bypass, main branch only. GitHub enforces these rules; this only checked them before the build.')
         elif args.command == 'verify-release':
             result = verify_release(args.dir, args.repository, args.source_sha, args.version)
             print(f"{result['files']} files match their candidate, PASSED verification and provenance of run {result['runId']}. "

@@ -709,18 +709,44 @@ class AttestTest(SealTest):
                     path.write_bytes(data)
         self.assertEqual(self.sign_check().returncode, 0)
 
-    def test_approval_boundary_needs_reviewers_and_a_branch_restriction(self):
-        good = {'name': 'release-attestation', 'deployment_branch_policy': {'protected_branches': False, 'custom_branch_policies': True},
-                'protection_rules': [{'type': 'wait_timer', 'wait_timer': 0},
-                                     {'type': 'required_reviewers', 'prevent_self_review': False, 'reviewers': [{'type': 'User', 'reviewer': {}}]}]}
-        self.assertEqual(candidate.attestation_environment(good), {'reviewers': 1, 'preventSelfReview': False})
-        for name, change, message in (('other environment', {'name': 'production'}, 'Not the release-attestation'),
-                                      ('auto-created, no rules', {'protection_rules': []}, 'no required reviewers'),
-                                      ('no reviewers', {'protection_rules': [{'type': 'required_reviewers', 'reviewers': []}]}, 'no required reviewers'),
-                                      ('wait timer only', {'protection_rules': [{'type': 'wait_timer', 'wait_timer': 5}]}, 'no required reviewers'),
-                                      ('every branch', {'deployment_branch_policy': None}, 'allows every branch')):
-            with self.subTest(name=name), self.assertRaisesRegex(ValueError, message):
-                candidate.attestation_environment({**good, **change})
+    def test_approval_boundary_is_exactly_the_approved_policy(self):
+        owner = {'type': 'User', 'reviewer': {'login': 'cruellaDev', 'id': 1}}
+        rule = {'type': 'required_reviewers', 'prevent_self_review': False, 'reviewers': [owner]}
+        good = {'name': 'release-attestation', 'can_admins_bypass': False, 'protection_rules': [{'type': 'wait_timer', 'wait_timer': 0}, rule],
+                'deployment_branch_policy': {'protected_branches': False, 'custom_branch_policies': True}}
+        main = {'id': 1, 'name': 'main', 'type': 'branch'}
+        branches = {'total_count': 1, 'branch_policies': [main]}
+        self.assertEqual(candidate.attestation_environment(good, branches, 'cruelladev'), {'reviewer': 'cruellaDev'})
+        team = {'type': 'Team', 'reviewer': {'slug': 'cruellaDev', 'id': 2}}
+        environments = {'other environment': {'name': 'production'},
+                        'auto-created, no rules': {'protection_rules': []},
+                        'no reviewers': {'protection_rules': [{**rule, 'reviewers': []}]},
+                        'wait timer only': {'protection_rules': [{'type': 'wait_timer', 'wait_timer': 5}]},
+                        'another user': {'protection_rules': [{**rule, 'reviewers': [{'type': 'User', 'reviewer': {'login': 'someone'}}]}]},
+                        'a team': {'protection_rules': [{**rule, 'reviewers': [team]}]},
+                        'owner and another user': {'protection_rules': [{**rule, 'reviewers': [owner, {'type': 'User', 'reviewer': {'login': 'x'}}]}]},
+                        'reviewer without login': {'protection_rules': [{**rule, 'reviewers': [{'type': 'User', 'reviewer': {}}]}]},
+                        'two reviewer rules': {'protection_rules': [rule, rule]},
+                        'self-review prevented': {'protection_rules': [{**rule, 'prevent_self_review': True}]},
+                        'self-review unknown': {'protection_rules': [{key: value for key, value in rule.items() if key != 'prevent_self_review'}]},
+                        'admins can bypass': {'can_admins_bypass': True},
+                        'admin bypass unknown': {'can_admins_bypass': None},
+                        'every branch': {'deployment_branch_policy': None},
+                        'every protected branch': {'deployment_branch_policy': {'protected_branches': True, 'custom_branch_policies': False}},
+                        'incomplete branch policy': {'deployment_branch_policy': {'custom_branch_policies': True}}}
+        policies = {'wildcard': {'total_count': 1, 'branch_policies': [{**main, 'name': '*'}]},
+                    'another branch too': {'total_count': 2, 'branch_policies': [main, {**main, 'name': 'release'}]},
+                    'a tag named main': {'total_count': 1, 'branch_policies': [{**main, 'type': 'tag'}]},
+                    'type missing': {'total_count': 1, 'branch_policies': [{'name': 'main'}]},
+                    'more than listed': {'total_count': 2, 'branch_policies': [main]},
+                    'no policies': {'total_count': 0, 'branch_policies': []},
+                    'empty response': {}}
+        cases = [(name, {**good, **change}, branches) for name, change in environments.items()]
+        cases += [(name, good, change) for name, change in policies.items()]
+        cases.append(('admin bypass missing', {key: value for key, value in good.items() if key != 'can_admins_bypass'}, branches))
+        for name, environment, listed in cases:
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                candidate.attestation_environment(environment, listed, 'cruellaDev')
 
     def gh(self, change=None, code=0, results=None):
         calls = []
@@ -811,8 +837,10 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual(re.search(r'(?ms)^on:\n(.*?)^\S', code).group(1).split()[0], 'workflow_dispatch:')
         self.assertNotRegex(code, r'pull_request|\bpush:|schedule:|workflow_run|repository_dispatch|secrets\.')
         # Only the attest job can sign: id-token and attestations, nothing that writes code, packages or releases.
-        self.assertEqual(re.findall(r'(?m)^(\s*)permissions:\n((?:\s+\S+: \S+\n)+)', code),
-                         [('', '  contents: read\n'), ('    ', '      contents: read\n      id-token: write\n      attestations: write\n')])
+        self.assertEqual(re.findall(r'(?m)^( *)permissions:\n((?: +\S+: \S+\n)+)', code),
+                         [('', '  contents: read\n'), ('    ', '      contents: read\n      actions: read\n'),
+                          ('    ', '      contents: read\n      id-token: write\n      attestations: write\n')])
+        self.assertIn('    permissions:\n      contents: read\n      actions: read\n', code[code.index('\n  build:\n'):code.index('\n  verify:\n')])
         build_to_conclude, attest = code.split('\n  attest:\n')
         self.assertNotRegex(build_to_conclude, r':\s*write\b|write-all|environment:')
         self.assertEqual(len(re.findall(r':\s*write\b', attest)), 2)
@@ -840,6 +868,8 @@ class WorkflowTest(unittest.TestCase):
         self.assertIn('    environment: release-attestation\n', attest)
         self.assertIn("""if [ "$status" = 0 ]; then echo 'outcome=PASSED' >> "$GITHUB_OUTPUT"; fi""", code)
         boundary = code.index('candidate.py attestation-environment')
+        self.assertIn('environments/release-attestation/deployment-branch-policies" > "$RUNNER_TEMP/attestation-branches.json"', code)
+        self.assertIn('"$RUNNER_TEMP/attestation-branches.json" --owner "$GITHUB_REPOSITORY_OWNER"', code)
         self.assertLess(boundary, code.index('build-candidate.sh'))
         self.assertLess(boundary, code.index('upload-artifact'))
         # The attest job builds nothing and runs no repository code; it names the checked files by digest.

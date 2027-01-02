@@ -33,6 +33,10 @@ jobs:
     if: github.ref == 'refs/heads/main' && github.repository == 'cruellaDev/everstate'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    # actions: read lets the token read the environment and its branch policies; it writes nothing.
+    permissions:
+      contents: read
+      actions: read
     outputs:
       artifact-id: ${{ steps.upload.outputs.artifact-id }}
       artifact-digest: ${{ steps.upload.outputs.artifact-digest }}
@@ -60,13 +64,15 @@ jobs:
           RECIPIENT: ${{ inputs.evidence_recipient_sha256 }}
         run: python3 scripts/candidate.py recipient .github/release-evidence-recipient.pem --sha256 "$RECIPIENT"
       # The attest job names the release-attestation environment. A job that names a missing environment creates it without
-      # any rule, so nothing is built unless it exists with required reviewers and a branch restriction.
+      # any rule, so nothing is built unless it matches the approved policy: owner as the only reviewer, no bypass, main only.
       - name: Check the attestation approval boundary
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh api "repos/$GITHUB_REPOSITORY/environments/release-attestation" > "$RUNNER_TEMP/attestation-environment.json"
-          python3 scripts/candidate.py attestation-environment "$RUNNER_TEMP/attestation-environment.json"
+          gh api "repos/$GITHUB_REPOSITORY/environments/release-attestation/deployment-branch-policies" > "$RUNNER_TEMP/attestation-branches.json"
+          python3 scripts/candidate.py attestation-environment "$RUNNER_TEMP/attestation-environment.json" \
+            "$RUNNER_TEMP/attestation-branches.json" --owner "$GITHUB_REPOSITORY_OWNER"
       # No cache is restored here: other workflow runs can write to it.
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
