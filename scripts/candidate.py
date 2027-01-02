@@ -17,11 +17,17 @@
                                                for the owner: decrypt and check sealed evidence
   candidate.py fetch DIR ARTIFACT_ID --digest sha256:... EXPECTED
                                                download a candidate from another run and check it
+  candidate.py attestation-environment FILE POLICIES --owner O
+                                               check the owner approval boundary of the signing job (GitHub API responses)
+  candidate.py verify-release DIR --repository R --source-sha SHA --version V
+                                               for a consumer: check released files, their candidate and verification
+                                               records, and the signed provenance of each with the GitHub CLI
 
 EXPECTED: --candidate-sha256 --source-sha --source-tree --version --run-id --run-attempt --repository. They must come from
 outside the candidate (job outputs, the checkout, the reviewer's notes), never from the files being checked.
 candidate.json does not contain its own digest. Verification records name that digest and never change the candidate.
-All of this is unsigned: it shows that files belong together, not who made them.
+All of this is unsigned: it shows that files belong together, not who made them. Only the attest job of the workflow signs,
+and verify-release is the only command here that relies on a signature.
 Exit: 0 passed, 3 blocked by HIGH/CRITICAL findings only, 1 anything else.
 """
 import argparse
@@ -50,6 +56,10 @@ CONSUMER = pathlib.Path(__file__).resolve().with_name('sdk-pom-consumer')
 # Raw evidence of a real candidate: kept encrypted, never in plaintext outside the runner.
 SEALED_REPORTS = ('scanner.json', 'image-inspect.json', 'external-images.json', 'sdk-runtime-libraries.json')
 ENCRYPTION = 'CMS AuthEnvelopedData (RFC 5083), AES-256-GCM, RSA-OAEP with SHA-256, OpenSSL'
+ATTESTATION_ENVIRONMENT = 'release-attestation'
+SIGNER_WORKFLOW = '.github/workflows/release-candidate.yml'
+PROVENANCE = 'https://slsa.dev/provenance/v1'
+OIDC_ISSUER = 'https://token.actions.githubusercontent.com'
 
 
 def require(condition, message):
@@ -533,6 +543,78 @@ def fetch(root, artifact_id, archive_digest, expected, api=None):
     return check(root, expected)
 
 
+def attestation_environment(document, policies, owner):
+    """The owner approval boundary of the attest job, from GET .../environments/release-attestation and its deployment-branch-policies.
+    GitHub creates a missing environment without any rule when a job names it, so a run stops unless the environment matches the
+    approved policy exactly: the repository owner as the only required reviewer, self-review allowed (one reviewer), no administrator
+    bypass, and deployments from the main branch only. can_admins_bypass is in the real response but not in the documented schema:
+    a missing value is a rejection. This is a check before the build, not the protection itself: GitHub enforces the rules."""
+    require(document.get('name') == ATTESTATION_ENVIRONMENT, f'Not the {ATTESTATION_ENVIRONMENT} environment')
+    rules = [rule for rule in document.get('protection_rules') or [] if rule.get('type') == 'required_reviewers']
+    require(len(rules) == 1 and len(rules[0].get('reviewers') or []) == 1, f'Environment {ATTESTATION_ENVIRONMENT} must have one required reviewer')
+    reviewer = rules[0]['reviewers'][0]
+    require(reviewer.get('type') == 'User' and isinstance((reviewer.get('reviewer') or {}).get('login'), str)
+            and reviewer['reviewer']['login'].casefold() == owner.casefold(), f'The required reviewer must be the repository owner {owner}')
+    require(rules[0].get('prevent_self_review') is False, 'Self-review must be allowed while the owner is the only reviewer')
+    require(document.get('can_admins_bypass') is False, f'Administrators can bypass {ATTESTATION_ENVIRONMENT}, or it cannot be confirmed')
+    require(document.get('deployment_branch_policy') == {'protected_branches': False, 'custom_branch_policies': True},
+            f'Environment {ATTESTATION_ENVIRONMENT} must allow selected branches only')
+    require(policies.get('total_count') == 1 and [{key: policy.get(key) for key in ('name', 'type')} for policy in policies.get('branch_policies') or []]
+            == [{'name': 'main', 'type': 'branch'}], f'Environment {ATTESTATION_ENVIRONMENT} must allow the main branch only')
+    return {'reviewer': reviewer['reviewer']['login']}
+
+
+def provenance_matches(entry, subject_sha256, repository, source_sha, run_id):
+    """One result of `gh attestation verify --format json`. Only the certificate and timestamps cannot be written by the workflow;
+    the subject list is checked too, so that the attestation names this exact file."""
+    result = entry['verificationResult']
+    certificate, statement = result['signature']['certificate'], result['statement']
+    signer = f'https://github.com/{repository}/{SIGNER_WORKFLOW}@refs/heads/main'
+    return (certificate.get('issuer') == OIDC_ISSUER and certificate.get('sourceRepositoryURI') == f'https://github.com/{repository}'
+            and certificate.get('sourceRepositoryDigest') == source_sha and certificate.get('sourceRepositoryRef') == 'refs/heads/main'
+            and certificate.get('buildSignerURI') == signer and certificate.get('buildConfigURI') == signer
+            and certificate.get('runnerEnvironment') == 'github-hosted' and certificate.get('githubWorkflowTrigger') == 'workflow_dispatch'
+            and re.fullmatch(f'https://github.com/{re.escape(repository)}/actions/runs/{re.escape(run_id)}/attempts/[1-9][0-9]*',
+                             certificate.get('runInvocationURI') or '') is not None
+            and bool(result.get('verifiedTimestamps')) and statement.get('predicateType') == PROVENANCE
+            and {'sha256': subject_sha256} in [subject.get('digest') for subject in statement.get('subject', [])])
+
+
+def verify_release(root, repository, source_sha, version, run=subprocess.run):
+    """For a consumer, with the released files, SHA256SUMS, candidate.json and verification.json in ROOT. Every file must match its
+    digest and carry provenance signed by the release-candidate workflow on main for the expected commit and the candidate's run.
+    The values come from the consumer, never from the files. A missing or unreadable attestation is a rejection, never a pass."""
+    require(re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', repository), 'Repository must be OWNER/NAME')
+    require(re.fullmatch(r'[0-9a-f]{40}', source_sha), 'Source commit must be 40 lowercase hex digits')
+    candidate_path, summary_path, sums_path = root / 'candidate.json', root / 'verification.json', root / 'SHA256SUMS'
+    candidate = read_json(candidate_path)
+    require(candidate.get('schemaVersion') == 1 and candidate['kind'] == 'release-candidate', 'Not a release candidate')
+    require((candidate['source']['repository'], candidate['source']['commit'], candidate['version']) == (repository, source_sha, version),
+            'Candidate names another repository, commit or version')
+    released = {}
+    for line in sums_path.read_text().splitlines():
+        match = re.fullmatch(r'([0-9a-f]{64})  ([A-Za-z0-9][A-Za-z0-9._-]*)', line)
+        require(match and match.group(2) not in released, 'SHA256SUMS line is malformed or repeated')
+        released[match.group(2)] = match.group(1)
+    require(released == {name: entry['sha256'] for name, entry in candidate['files'].items() if entry['role'] != 'verification-input'},
+            'SHA256SUMS differs from candidate.json')
+    for name, value in released.items():
+        require(digest(root / name) == value, f'{name} differs from SHA256SUMS')
+    summary = read_json(summary_path)
+    require(summary['outcome'] == PASSED and summary['candidateSha256'] == digest(candidate_path) and summary['version'] == version,
+            'verification.json is not a PASSED verification of this candidate')
+    subjects = {**released, 'SHA256SUMS': digest(sums_path), 'candidate.json': digest(candidate_path), 'verification.json': digest(summary_path)}
+    run_id = str(candidate['workflow']['runId'])
+    for name, value in sorted(subjects.items()):
+        result = run(['gh', 'attestation', 'verify', str(root / name), '--repo', repository, '--signer-workflow', f'{repository}/{SIGNER_WORKFLOW}',
+                      '--source-ref', 'refs/heads/main', '--source-digest', source_sha, '--cert-oidc-issuer', OIDC_ISSUER,
+                      '--predicate-type', PROVENANCE, '--deny-self-hosted-runners', '--format', 'json'], capture_output=True, text=True)
+        require(result.returncode == 0, f'{name}: provenance not verified: {result.stderr.strip()}')
+        require(any(provenance_matches(entry, value, repository, source_sha, run_id) for entry in json.loads(result.stdout)),
+                f'{name}: no verified provenance names this file, commit and run')
+    return {'files': len(subjects), 'runId': run_id}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest='command', required=True)
@@ -577,6 +659,14 @@ def main():
     command.add_argument('dir', type=pathlib.Path)
     command.add_argument('artifact_id')
     command.add_argument('--digest', required=True)
+    command = commands.add_parser('attestation-environment')
+    command.add_argument('file', type=pathlib.Path)
+    command.add_argument('policies', type=pathlib.Path)
+    command.add_argument('--owner', required=True)
+    command = commands.add_parser('verify-release')
+    command.add_argument('dir', type=pathlib.Path)
+    for name in ('repository', 'source-sha', 'version'):
+        command.add_argument('--' + name, required=True)
     args = parser.parse_args()
     outcome = PASSED
     try:
@@ -604,6 +694,14 @@ def main():
         elif args.command == 'unseal':
             document = unseal(args.seal, args.ciphertext, args.out, args.key, args.recipient, args.candidate_sha256)
             print(f"Unsealed {len(document['files'])} files; every digest matches")
+        elif args.command == 'attestation-environment':
+            boundary = attestation_environment(read_json(args.file), read_json(args.policies), args.owner)
+            print(f"{ATTESTATION_ENVIRONMENT}: required reviewer {boundary['reviewer']} only, self-review allowed, "
+                  'no administrator bypass, main branch only. GitHub enforces these rules; this only checked them before the build.')
+        elif args.command == 'verify-release':
+            result = verify_release(args.dir, args.repository, args.source_sha, args.version)
+            print(f"{result['files']} files match their candidate, PASSED verification and provenance of run {result['runId']}. "
+                  'Provenance does not mean free of vulnerabilities or approved for release.')
         else:
             fetch(args.dir, args.artifact_id, args.digest, args)
             print('Downloaded candidate matches')

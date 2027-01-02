@@ -1,6 +1,8 @@
 name: Release Candidate
-# Builds the candidate files once and verifies the same files on amd64 and arm64. It does not sign, tag, release or deploy.
-# Each run needs its own owner approval: artifacts of a public repository can be downloaded by any signed-in GitHub user.
+# Builds the candidate files once and verifies the same files on amd64 and arm64. After a PASSED conclusion and an owner
+# approval of the release-attestation environment, it signs build provenance for those files. It does not tag, release or deploy.
+# Each run needs its own owner approval: artifacts of a public repository can be downloaded by any signed-in GitHub user, and
+# attestations of a public repository are written to the public Sigstore transparency log.
 on:
   workflow_dispatch:
     inputs:
@@ -31,6 +33,10 @@ jobs:
     if: github.ref == 'refs/heads/main' && github.repository == 'cruellaDev/everstate'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    # actions: read lets the token read the environment and its branch policies; it writes nothing.
+    permissions:
+      contents: read
+      actions: read
     outputs:
       artifact-id: ${{ steps.upload.outputs.artifact-id }}
       artifact-digest: ${{ steps.upload.outputs.artifact-digest }}
@@ -57,6 +63,16 @@ jobs:
         env:
           RECIPIENT: ${{ inputs.evidence_recipient_sha256 }}
         run: python3 scripts/candidate.py recipient .github/release-evidence-recipient.pem --sha256 "$RECIPIENT"
+      # The attest job names the release-attestation environment. A job that names a missing environment creates it without
+      # any rule, so nothing is built unless it matches the approved policy: owner as the only reviewer, no bypass, main only.
+      - name: Check the attestation approval boundary
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/environments/release-attestation" > "$RUNNER_TEMP/attestation-environment.json"
+          gh api "repos/$GITHUB_REPOSITORY/environments/release-attestation/deployment-branch-policies" > "$RUNNER_TEMP/attestation-branches.json"
+          python3 scripts/candidate.py attestation-environment "$RUNNER_TEMP/attestation-environment.json" \
+            "$RUNNER_TEMP/attestation-branches.json" --owner "$GITHUB_REPOSITORY_OWNER"
       # No cache is restored here: other workflow runs can write to it.
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
@@ -176,6 +192,9 @@ jobs:
     needs: [build, verify]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    outputs:
+      outcome: ${{ steps.conclude.outputs.outcome }}
+      summary: ${{ steps.summary.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -187,6 +206,7 @@ jobs:
           merge-multiple: true
           digest-mismatch: error
       - name: Join both platforms (fails while findings are open)
+        id: conclude
         env:
           CANDIDATE_SHA256: ${{ needs.build.outputs.candidate-sha256 }}
           SOURCE_TREE: ${{ needs.build.outputs.source-tree }}
@@ -202,11 +222,91 @@ jobs:
           if [ -f "$RUNNER_TEMP/verification.json" ]; then
             { echo '### Unsigned verification summary'; echo '```json'; cat "$RUNNER_TEMP/verification.json"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           fi
+          if [ "$status" = 0 ]; then echo 'outcome=PASSED' >> "$GITHUB_OUTPUT"; fi
           exit "$status"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        id: summary
         if: always()
         with:
           name: verification-${{ inputs.version }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/verification.json
           if-no-files-found: error
           retention-days: 90
+  # The only job that can sign. It runs after a PASSED conclusion, waits for the owner's approval of the release-attestation
+  # environment, checks out nothing and runs no repository code: it takes the verified files by artifact ID, checks that they
+  # belong together and signs SLSA build provenance for them. Provenance names the source and workflow; it says nothing about
+  # vulnerabilities and is not a release approval.
+  attest:
+    needs: [build, verify, conclude]
+    if: needs.conclude.outputs.outcome == 'PASSED'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: release-attestation
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact-id }}
+          path: ${{ runner.temp }}/candidate
+          digest-mismatch: error
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: ${{ needs.verify.outputs.record-amd64 }},${{ needs.verify.outputs.record-arm64 }}
+          path: ${{ runner.temp }}/records
+          merge-multiple: true
+          digest-mismatch: error
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: ${{ needs.conclude.outputs.summary }}
+          path: ${{ runner.temp }}/summary
+          digest-mismatch: error
+      - name: Check the verified files before signing
+        env:
+          CANDIDATE_SHA256: ${{ needs.build.outputs.candidate-sha256 }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          python3 -I - <<'CHECK'
+          import hashlib, json, os, pathlib, re, sys
+          temp = pathlib.Path(os.environ['RUNNER_TEMP'])
+          root, records, summary_path = temp / 'candidate', temp / 'records', temp / 'summary' / 'verification.json'
+          def digest(path):
+              return hashlib.sha256(path.read_bytes()).hexdigest()
+          def require(condition, message):
+              if not condition:
+                  sys.exit('Not signed: ' + message)
+          wanted, version = os.environ['CANDIDATE_SHA256'], os.environ['VERSION']
+          require(digest(root / 'candidate.json') == wanted, 'candidate.json is not the verified candidate')
+          candidate = json.loads((root / 'candidate.json').read_text())
+          require(candidate['kind'] == 'release-candidate' and candidate['version'] == version, 'candidate kind or version differs')
+          require(candidate['source']['repository'] == os.environ['GITHUB_REPOSITORY'] and candidate['source']['commit'] == os.environ['GITHUB_SHA']
+                  and str(candidate['workflow']['runId']) == os.environ['GITHUB_RUN_ID'], 'candidate belongs to another repository, commit or run')
+          released = {}
+          for line in (root / 'SHA256SUMS').read_text().splitlines():
+              match = re.fullmatch(r'([0-9a-f]{64})  ([A-Za-z0-9][A-Za-z0-9._-]*)', line)
+              require(match and match.group(2) not in released, 'SHA256SUMS line is malformed or repeated')
+              released[match.group(2)] = match.group(1)
+          require(released == {name: entry['sha256'] for name, entry in candidate['files'].items() if entry['role'] != 'verification-input'},
+                  'SHA256SUMS differs from candidate.json')
+          require(all(digest(root / name) == value for name, value in released.items()), 'a released file differs from SHA256SUMS')
+          summary = json.loads(summary_path.read_text())
+          require(summary['outcome'] == 'PASSED' and summary['candidateSha256'] == wanted and summary['version'] == version,
+                  'the verification summary is not a PASSED verification of this candidate')
+          subjects = {**released, 'SHA256SUMS': digest(root / 'SHA256SUMS'), 'candidate.json': wanted, 'verification.json': digest(summary_path)}
+          require(sorted(summary['records']) == ['linux/amd64', 'linux/arm64'], 'the summary does not cover both platforms')
+          for platform, entry in sorted(summary['records'].items()):
+              record_path, sealed = records / entry['file'], entry.get('sealedEvidence') or {}
+              require(entry['outcome'] == 'PASSED' and digest(record_path) == entry['sha256'], platform + ' record differs from the summary')
+              record = json.loads(record_path.read_text())
+              require(record['candidateSha256'] == wanted and record['platform'] == platform and record['source']['commit'] == os.environ['GITHUB_SHA']
+                      and str(record['candidateRun']['runId']) == os.environ['GITHUB_RUN_ID'], platform + ' record belongs to another candidate or run')
+              require(sealed.get('file') and digest(records / sealed['file']) == sealed.get('sha256'), platform + ' sealed evidence differs from the summary')
+              subjects[entry['file']], subjects[sealed['file']] = entry['sha256'], sealed['sha256']
+          (temp / 'subjects.sha256').write_text(''.join(f'{value}  {name}\n' for name, value in sorted(subjects.items())))
+          print(f'{len(subjects)} verified files will be named in the provenance')
+          CHECK
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-checksums: ${{ runner.temp }}/subjects.sha256

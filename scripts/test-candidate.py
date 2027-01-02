@@ -616,9 +616,218 @@ class SealTest(CandidateTest):
             candidate.conclude(summary, paths, self.expected, fingerprint)
 
 
-# SealTest reuses the fixtures of CandidateTest, not its tests.
+
+
+def step_script(name):
+    """The run block of one workflow step, as the runner gets it."""
+    text = (SCRIPTS.parent / '.github/workflows/release-candidate.yml').read_text()
+    block = re.search(r'(?m)^ +- name: ' + re.escape(name) + r'\n(?: {8,}.*\n)*? {8}run: \|\n((?: {10}.*\n|\n)+)', text).group(1)
+    return '\n'.join(line[10:] for line in block.splitlines()) + '\n'
+
+
+def certificate(repository='cruellaDev/everstate', commit=COMMIT, run_id='42'):
+    """Field names as `gh attestation verify --format json` prints them (checked against a real public attestation)."""
+    signer = f'https://github.com/{repository}/.github/workflows/release-candidate.yml@refs/heads/main'
+    return {'issuer': 'https://token.actions.githubusercontent.com', 'sourceRepositoryURI': f'https://github.com/{repository}',
+            'sourceRepositoryDigest': commit, 'sourceRepositoryRef': 'refs/heads/main', 'buildSignerURI': signer, 'buildConfigURI': signer,
+            'runnerEnvironment': 'github-hosted', 'githubWorkflowTrigger': 'workflow_dispatch',
+            'runInvocationURI': f'https://github.com/{repository}/actions/runs/{run_id}/attempts/1'}
+
+
+class AttestTest(SealTest):
+    """Signing inputs and consumer checks with synthetic files and temporary keys. Nothing here creates a real attestation."""
+    def setUp(self):
+        super().setUp()
+        paths = []
+        self.records, self.summary = self.base / 'records', self.base / 'summary'
+        self.records.mkdir()
+        self.summary.mkdir()
+        for platform in candidate.PLATFORMS:
+            self.write_scan(platform=platform)
+            self.record(platform=platform)
+            paths.append(self.base / candidate.record_name(platform))
+            self.seal(out=self.base / ('sealed-' + platform[6:]), record_path=paths[-1])
+            for path in [paths[-1], *(self.base / ('sealed-' + platform[6:])).iterdir()]:
+                shutil.copy(path, self.records / path.name)
+        self.assertEqual(candidate.conclude(self.summary / 'verification.json', [self.records / path.name for path in paths], self.expected,
+                                            keys()['owner'][2]), candidate.PASSED)
+        self.environment = {'PATH': '/usr/bin:/bin', 'RUNNER_TEMP': str(self.base), 'GITHUB_REPOSITORY': 'cruellaDev/everstate', 'GITHUB_SHA': COMMIT,
+                            'GITHUB_RUN_ID': '42', 'CANDIDATE_SHA256': self.expected.candidate_sha256, 'VERSION': VERSION}
+        self.release = self.base / 'release'
+        self.release.mkdir()
+        for name in [line.split('  ')[1] for line in (self.root / 'SHA256SUMS').read_text().splitlines()] + ['SHA256SUMS', 'candidate.json']:
+            shutil.copy(self.root / name, self.release / name)
+        shutil.copy(self.summary / 'verification.json', self.release / 'verification.json')
+
+    def sign_check(self, **environment):
+        (self.base / 'subjects.sha256').unlink(missing_ok=True)
+        return subprocess.run(['bash', '-e', '-c', step_script('Check the verified files before signing')], capture_output=True, text=True,
+                              env={**self.environment, **environment})
+
+    def edit_json(self, path, change):
+        path.write_text(json.dumps(change(json.loads(path.read_text()))))
+
+    def test_signing_names_exactly_the_verified_files(self):
+        result = self.sign_check()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        subjects = dict(reversed(line.split('  ')) for line in (self.base / 'subjects.sha256').read_text().splitlines())
+        released = [line.split('  ')[1] for line in (self.root / 'SHA256SUMS').read_text().splitlines()]
+        self.assertEqual(sorted(subjects), sorted(released + ['SHA256SUMS', 'candidate.json', 'verification.json', 'verification-linux-amd64.json',
+                                                              'verification-linux-arm64.json', 'evidence-linux-amd64.cms', 'evidence-linux-arm64.cms']))
+        self.assertNotIn('sdk-runtime-libraries.json', subjects)
+        for name, value in subjects.items():
+            directory = self.summary if name == 'verification.json' else self.records if name.startswith(('verification-', 'evidence-')) else self.root
+            self.assertEqual(sha((directory / name).read_bytes()), value)
+
+    def test_unverified_or_mismatched_inputs_are_never_signed(self):
+        def blocked():
+            self.edit_json(self.summary / 'verification.json', lambda document: {**document, 'outcome': candidate.BLOCKED})
+        def other_candidate():
+            self.edit_json(self.summary / 'verification.json', lambda document: {**document, 'candidateSha256': '0' * 64})
+        def one_platform():
+            self.edit_json(self.summary / 'verification.json', lambda document: {**document, 'records': {
+                'linux/arm64': document['records']['linux/arm64']}})
+        def changed(path):
+            return lambda: path.write_bytes(path.read_bytes() + b' ')
+        cases = {'blocked summary': (blocked, {}), 'summary of another candidate': (other_candidate, {}), 'one platform': (one_platform, {}),
+                 'other candidate digest': (None, {'CANDIDATE_SHA256': '0' * 64}), 'other commit': (None, {'GITHUB_SHA': 'e' * 40}),
+                 'other run': (None, {'GITHUB_RUN_ID': '43'}), 'other version': (None, {'VERSION': '0.1.0-alpha.8'}),
+                 'changed server JAR': (changed(self.root / 'everstate-server.jar'), {}), 'changed POM': (changed(self.root / SDK_POM), {}),
+                 'changed record': (changed(self.records / 'verification-linux-amd64.json'), {}),
+                 'changed ciphertext': (changed(self.records / 'evidence-linux-arm64.cms'), {}),
+                 'missing record': (lambda: (self.records / 'verification-linux-arm64.json').unlink(), {}),
+                 'extra SHA256SUMS line': (lambda: (self.root / 'SHA256SUMS').write_text((self.root / 'SHA256SUMS').read_text() + '0' * 64 + '  x\n'), {})}
+        originals = {path: path.read_bytes() for directory in (self.root, self.records, self.summary) for path in directory.rglob('*') if path.is_file()}
+        for name, (change, environment) in cases.items():
+            with self.subTest(name=name):
+                if change:
+                    change()
+                result = self.sign_check(**environment)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse((self.base / 'subjects.sha256').exists())
+                for path, data in originals.items():
+                    path.write_bytes(data)
+        self.assertEqual(self.sign_check().returncode, 0)
+
+    def test_approval_boundary_is_exactly_the_approved_policy(self):
+        owner = {'type': 'User', 'reviewer': {'login': 'cruellaDev', 'id': 1}}
+        rule = {'type': 'required_reviewers', 'prevent_self_review': False, 'reviewers': [owner]}
+        good = {'name': 'release-attestation', 'can_admins_bypass': False, 'protection_rules': [{'type': 'wait_timer', 'wait_timer': 0}, rule],
+                'deployment_branch_policy': {'protected_branches': False, 'custom_branch_policies': True}}
+        main = {'id': 1, 'name': 'main', 'type': 'branch'}
+        branches = {'total_count': 1, 'branch_policies': [main]}
+        self.assertEqual(candidate.attestation_environment(good, branches, 'cruelladev'), {'reviewer': 'cruellaDev'})
+        team = {'type': 'Team', 'reviewer': {'slug': 'cruellaDev', 'id': 2}}
+        environments = {'other environment': {'name': 'production'},
+                        'auto-created, no rules': {'protection_rules': []},
+                        'no reviewers': {'protection_rules': [{**rule, 'reviewers': []}]},
+                        'wait timer only': {'protection_rules': [{'type': 'wait_timer', 'wait_timer': 5}]},
+                        'another user': {'protection_rules': [{**rule, 'reviewers': [{'type': 'User', 'reviewer': {'login': 'someone'}}]}]},
+                        'a team': {'protection_rules': [{**rule, 'reviewers': [team]}]},
+                        'owner and another user': {'protection_rules': [{**rule, 'reviewers': [owner, {'type': 'User', 'reviewer': {'login': 'x'}}]}]},
+                        'reviewer without login': {'protection_rules': [{**rule, 'reviewers': [{'type': 'User', 'reviewer': {}}]}]},
+                        'two reviewer rules': {'protection_rules': [rule, rule]},
+                        'self-review prevented': {'protection_rules': [{**rule, 'prevent_self_review': True}]},
+                        'self-review unknown': {'protection_rules': [{key: value for key, value in rule.items() if key != 'prevent_self_review'}]},
+                        'admins can bypass': {'can_admins_bypass': True},
+                        'admin bypass unknown': {'can_admins_bypass': None},
+                        'every branch': {'deployment_branch_policy': None},
+                        'every protected branch': {'deployment_branch_policy': {'protected_branches': True, 'custom_branch_policies': False}},
+                        'incomplete branch policy': {'deployment_branch_policy': {'custom_branch_policies': True}}}
+        policies = {'wildcard': {'total_count': 1, 'branch_policies': [{**main, 'name': '*'}]},
+                    'another branch too': {'total_count': 2, 'branch_policies': [main, {**main, 'name': 'release'}]},
+                    'a tag named main': {'total_count': 1, 'branch_policies': [{**main, 'type': 'tag'}]},
+                    'type missing': {'total_count': 1, 'branch_policies': [{'name': 'main'}]},
+                    'more than listed': {'total_count': 2, 'branch_policies': [main]},
+                    'no policies': {'total_count': 0, 'branch_policies': []},
+                    'empty response': {}}
+        cases = [(name, {**good, **change}, branches) for name, change in environments.items()]
+        cases += [(name, good, change) for name, change in policies.items()]
+        cases.append(('admin bypass missing', {key: value for key, value in good.items() if key != 'can_admins_bypass'}, branches))
+        for name, environment, listed in cases:
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                candidate.attestation_environment(environment, listed, 'cruellaDev')
+
+    def gh(self, change=None, code=0, results=None):
+        calls = []
+
+        def run(arguments, capture_output, text):
+            calls.append(arguments)
+            path = pathlib.Path(arguments[3])
+            entry = {'verificationResult': {'signature': {'certificate': certificate()}, 'verifiedTimestamps': [{'type': 'Tlog'}],
+                                            'statement': {'predicateType': 'https://slsa.dev/provenance/v1',
+                                                          'subject': [{'name': path.name, 'digest': {'sha256': sha(path.read_bytes())}}]}}}
+            if change:
+                change(entry['verificationResult'])
+            return subprocess.CompletedProcess(arguments, code, json.dumps([entry] if results is None else results), 'synthetic gh error')
+        return run, calls
+
+    def verify(self, run, **changes):
+        options = {'repository': 'cruellaDev/everstate', 'source_sha': COMMIT, 'version': VERSION, **changes}
+        return candidate.verify_release(self.release, options['repository'], options['source_sha'], options['version'], run=run)
+
+    def test_consumer_checks_files_records_and_signed_provenance(self):
+        run, calls = self.gh()
+        self.assertEqual(self.verify(run), {'files': 11, 'runId': '42'})
+        self.assertEqual(len(calls), 11)
+        for arguments in calls:
+            for flag, value in (('--repo', 'cruellaDev/everstate'), ('--signer-workflow', 'cruellaDev/everstate/.github/workflows/release-candidate.yml'),
+                                ('--source-ref', 'refs/heads/main'), ('--source-digest', COMMIT), ('--predicate-type', 'https://slsa.dev/provenance/v1'),
+                                ('--cert-oidc-issuer', 'https://token.actions.githubusercontent.com')):
+                self.assertEqual(arguments[arguments.index(flag) + 1], value)
+            self.assertIn('--deny-self-hosted-runners', arguments)
+
+    def test_unsigned_unverified_or_foreign_provenance_is_rejected(self):
+        def certificate_field(name, value):
+            return lambda result: result['signature']['certificate'].update({name: value})
+        cases = {'gh fails': ({'code': 1}, 'provenance not verified'), 'no attestation': ({'results': []}, 'no verified provenance'),
+                 'other commit': ({'change': certificate_field('sourceRepositoryDigest', 'e' * 40)}, 'no verified provenance'),
+                 'other ref': ({'change': certificate_field('sourceRepositoryRef', 'refs/heads/other')}, 'no verified provenance'),
+                 'other workflow': ({'change': certificate_field('buildSignerURI', 'https://github.com/cruellaDev/everstate/.github/workflows/x.yml@refs/heads/main')},
+                                    'no verified provenance'),
+                 'other repository': ({'change': certificate_field('sourceRepositoryURI', 'https://github.com/other/everstate')}, 'no verified provenance'),
+                 'self-hosted runner': ({'change': certificate_field('runnerEnvironment', 'self-hosted')}, 'no verified provenance'),
+                 'other run': ({'change': certificate_field('runInvocationURI', 'https://github.com/cruellaDev/everstate/actions/runs/43/attempts/1')},
+                               'no verified provenance'),
+                 'other issuer': ({'change': certificate_field('issuer', 'https://example.invalid')}, 'no verified provenance'),
+                 'other trigger': ({'change': certificate_field('githubWorkflowTrigger', 'push')}, 'no verified provenance'),
+                 'no timestamp': ({'change': lambda result: result.update({'verifiedTimestamps': []})}, 'no verified provenance'),
+                 'other predicate': ({'change': lambda result: result['statement'].update({'predicateType': 'https://example.invalid'})}, 'no verified provenance'),
+                 'other subject': ({'change': lambda result: result['statement'].update({'subject': [{'digest': {'sha256': '0' * 64}}]})},
+                                   'no verified provenance')}
+        for name, (options, message) in cases.items():
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, message):
+                self.verify(self.gh(**options)[0])
+
+    def test_consumer_rejects_files_that_do_not_belong_together(self):
+        run, _ = self.gh()
+        for name, changes, message in (('other commit', {'source_sha': 'e' * 40}, 'another repository, commit or version'),
+                                       ('other version', {'version': '0.1.0-alpha.8'}, 'another repository, commit or version'),
+                                       ('other repository', {'repository': 'other/everstate'}, 'another repository, commit or version'),
+                                       ('short commit', {'source_sha': 'c' * 7}, '40 lowercase hex')):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, message):
+                self.verify(run, **changes)
+        originals = {path: path.read_bytes() for path in self.release.iterdir()}
+        for name, change, message in (
+                ('changed JAR', lambda: (self.release / 'everstate-server.jar').write_bytes(b'x'), 'differs from SHA256SUMS'),
+                ('missing POM', lambda: (self.release / SDK_POM).unlink(), 'No such file'),
+                ('blocked verification', lambda: self.edit_json(self.release / 'verification.json', lambda d: {**d, 'outcome': candidate.BLOCKED}), 'not a PASSED'),
+                ('other candidate', lambda: self.edit_json(self.release / 'verification.json', lambda d: {**d, 'candidateSha256': '0' * 64}), 'not a PASSED'),
+                ('extra checksum', lambda: (self.release / 'SHA256SUMS').write_text((self.release / 'SHA256SUMS').read_text() + '0' * 64 + '  x\n'),
+                 'differs from candidate.json'),
+                ('local rehearsal', lambda: self.edit_json(self.release / 'candidate.json', lambda d: {**d, 'kind': 'local-rehearsal'}), 'Not a release candidate')):
+            with self.subTest(name=name), self.assertRaisesRegex((ValueError, OSError), message):
+                change()
+                self.verify(run)
+            for path, data in originals.items():
+                path.write_bytes(data)
+
+
+# SealTest and AttestTest reuse the fixtures of the classes above, not their tests.
 for _name in [name for name in vars(CandidateTest) if name.startswith('test_')]:
     setattr(SealTest, _name, None)
+for _name in [name for name in vars(SealTest) if name.startswith('test_')]:
+    setattr(AttestTest, _name, None)
 
 
 class WorkflowTest(unittest.TestCase):
@@ -627,9 +836,15 @@ class WorkflowTest(unittest.TestCase):
         code = re.sub(r'(?m)^\s*#.*$', '', text)
         self.assertEqual(re.search(r'(?ms)^on:\n(.*?)^\S', code).group(1).split()[0], 'workflow_dispatch:')
         self.assertNotRegex(code, r'pull_request|\bpush:|schedule:|workflow_run|repository_dispatch|secrets\.')
-        self.assertEqual(re.findall(r'(?m)^(\s*)permissions:\n((?:\s+\S+: \S+\n)+)', code), [('', '  contents: read\n')])
-        self.assertEqual(code.count('permissions:'), 1)
-        self.assertNotRegex(code, r':\s*write\b|write-all')
+        # Only the attest job can sign: id-token and attestations, nothing that writes code, packages or releases.
+        self.assertEqual(re.findall(r'(?m)^( *)permissions:\n((?: +\S+: \S+\n)+)', code),
+                         [('', '  contents: read\n'), ('    ', '      contents: read\n      actions: read\n'),
+                          ('    ', '      contents: read\n      id-token: write\n      attestations: write\n')])
+        self.assertIn('    permissions:\n      contents: read\n      actions: read\n', code[code.index('\n  build:\n'):code.index('\n  verify:\n')])
+        build_to_conclude, attest = code.split('\n  attest:\n')
+        self.assertNotRegex(build_to_conclude, r':\s*write\b|write-all|environment:')
+        self.assertEqual(len(re.findall(r':\s*write\b', attest)), 2)
+        self.assertNotRegex(code, r'write-all|(?:contents|packages|actions|deployments|pull-requests|issues|statuses|checks): write')
         actions = re.findall(r'uses:\s*(\S+)', code)
         self.assertTrue(actions)
         for action in actions:
@@ -648,6 +863,20 @@ class WorkflowTest(unittest.TestCase):
         self.assertLess(code.index('candidate.py recipient'), code.index('upload-artifact'))
         self.assertEqual(code.count('python3 scripts/candidate.py seal '), 1)
         self.assertIn('candidate.py conclude "$RUNNER_TEMP/verification.json" --sealed-evidence "$RECIPIENT"', code)
+        # Signing waits for a PASSED conclusion and the owner approval boundary, which is checked before anything is built.
+        self.assertIn("    needs: [build, verify, conclude]\n    if: needs.conclude.outputs.outcome == 'PASSED'\n", attest)
+        self.assertIn('    environment: release-attestation\n', attest)
+        self.assertIn("""if [ "$status" = 0 ]; then echo 'outcome=PASSED' >> "$GITHUB_OUTPUT"; fi""", code)
+        boundary = code.index('candidate.py attestation-environment')
+        self.assertIn('environments/release-attestation/deployment-branch-policies" > "$RUNNER_TEMP/attestation-branches.json"', code)
+        self.assertIn('"$RUNNER_TEMP/attestation-branches.json" --owner "$GITHUB_REPOSITORY_OWNER"', code)
+        self.assertLess(boundary, code.index('build-candidate.sh'))
+        self.assertLess(boundary, code.index('upload-artifact'))
+        # The attest job builds nothing and runs no repository code; it names the checked files by digest.
+        self.assertNotRegex(attest, r'checkout|scripts/|gradlew|docker|upload-artifact|setup-java')
+        self.assertEqual(re.findall(r'uses: (actions/attest\S*)', code), ['actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6'])
+        self.assertIn('subject-checksums: ${{ runner.temp }}/subjects.sha256', attest)
+        self.assertEqual(attest.count('digest-mismatch: error'), 3)
         for block in re.findall(r'(?m)^( *)(?:- )?run: \|\n((?:\1 {2,}.*\n|\n)+)', code):
             self.assertNotIn('${{ inputs.', block[1])
 
