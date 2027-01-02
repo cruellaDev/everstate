@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import datetime
 import hashlib
+import io
 import json
 import pathlib
 import re
@@ -133,12 +134,23 @@ def inspect(reports, exceptions_path, gate):
                                   if name.startswith('BOOT-INF/lib/') and name.endswith('.jar'))
         attributes = dict(line.split(': ', 1) for line in archive.read('META-INF/MANIFEST.MF').decode().splitlines() if ': ' in line)
         notices = archive.read('META-INF/THIRD-PARTY-NOTICES').decode() if 'META-INF/THIRD-PARTY-NOTICES' in names else ''
+        # Section 5 of the notices reproduces each packaged JAR's NOTICE file; whitespace is compared loosely.
+        flat_notices = ' '.join(notices.split())
+        missing_notices = []
+        for name in sorted(names):
+            if name.startswith('BOOT-INF/lib/') and name.endswith('.jar'):
+                with zipfile.ZipFile(io.BytesIO(archive.read(name))) as library:
+                    missing_notices += [pathlib.PurePosixPath(name).name + '!/' + entry for entry in library.namelist()
+                                        if re.search(r'(^|/)NOTICE[^/]*$', entry)
+                                        and ' '.join(library.read(entry).decode('utf-8').split()) not in flat_notices]
     if sorted(inventory) != actual_inventory:
         errors.append('Packaged inventory differs from actual JAR')
     if not {'META-INF/LICENSE', 'META-INF/NOTICE', 'META-INF/THIRD-PARTY-NOTICES'} <= names:
         errors.append('Server JAR lacks META-INF/LICENSE, NOTICE or THIRD-PARTY-NOTICES')
     # Section 1 of the notices lists one "<file>.jar | ..." line per packaged library; a new or removed JAR must update it.
     listed = set(re.findall(r'^(\S+\.jar) \| ', notices, re.MULTILINE))
+    if missing_notices:
+        errors.append('Third-party notices lack NOTICE text of: ' + ', '.join(missing_notices))
     if listed != set(actual_inventory):
         errors.append('Third-party notices differ from packaged JARs: missing ' + ', '.join(sorted(set(actual_inventory) - listed))
                       + '; not packaged ' + ', '.join(sorted(listed - set(actual_inventory))))

@@ -15,7 +15,9 @@ Licence texts and notices were taken from official sources for the exact
 versions listed: the library's own JAR, its Maven Central sources JAR, or
 the upstream repository at the release tag. Section 1 is checked against
 BOOT-INF/lib by scripts/check-supply-chain.py; a packaged JAR that is not
-listed fails the supply-chain gate.
+listed fails the supply-chain gate. Section 5 reproduces the NOTICE file of
+every packaged JAR that has one; the same script fails the gate when a
+NOTICE text is missing from it.
 
 This file is engineering due diligence, not legal advice. Open legal
 questions are listed in docs/architecture/supply-chain.md ("Licence
@@ -94,7 +96,12 @@ Embedded or relocated code that is not a separate JAR:
   and kotlin-stdlib-2.4.21.jar contains code derived from GWT and Guava
   (Apache-2.0), ThreeTen backport (BSD-3-Clause) and Boost math
   (BSL-1.0), as attributed in Kotlin's license/README.md at tag v2.4.21.
-  The non-Apache texts are reproduced in section 3.
+  The non-Apache texts are reproduced in section 3. Where that code is in
+  the JARs: Protocol Buffers (BSD) under
+  kotlin/reflect/jvm/internal/impl/protobuf/ in kotlin-reflect; in
+  kotlin-stdlib, GWT-derived kotlin/collections/, ThreeTen-derived
+  kotlin/time/, Guava-derived kotlin/UnsignedKt.class (UnsignedJVM.kt) and
+  Boost-derived kotlin/math/MathKt__MathJVMKt.class (MathJVM.kt).
 - spring-core-7.1.1.jar contains repackaged ASM and other code; its
   notices are inside that JAR (META-INF/LICENSE, META-INF/NOTICE).
 
@@ -104,17 +111,24 @@ These relocated components are not separate SBOM components.
 2. Source code availability (EPL-2.0 components)
 ------------------------------------------------
 
-The following components are made available under the Eclipse Public
-License 2.0 (each also offers a secondary or alternative licence). Their
-Source Code is available from:
+Everstate redistributes the following components, unmodified, under the
+Eclipse Public License 2.0. Each also offers another licence (logback:
+LGPL-2.1-only "per the licensee's choosing"; jakarta.annotation-api:
+GPL-2.0 with Classpath Exception as a Secondary License); Everstate
+chooses EPL-2.0 for both. As EPL-2.0 section 3.1(a) requires for any
+distribution, their Source Code is available under the EPL-2.0 from the
+locations below (the SHA-256 identifies the exact sources JAR):
 
 - logback-classic 1.6.8 and logback-core 1.6.8 (EPL-2.0 OR LGPL-2.1-only):
   https://repo1.maven.org/maven2/ch/qos/logback/logback-classic/1.6.8/logback-classic-1.6.8-sources.jar
+    SHA-256 9ee86c547394ce6b8c9250f3cac52e5fb75cf69c238036030277cc7a2c5bd360
   https://repo1.maven.org/maven2/ch/qos/logback/logback-core/1.6.8/logback-core-1.6.8-sources.jar
+    SHA-256 5aa4ddb2f9c5e6f286864c68d8ed2aee367d52c5215824adae5c406b0c1fc275
   https://github.com/qos-ch/logback/tree/v_1.6.8
 - jakarta.annotation-api 3.0.0 (EPL-2.0 OR GPL-2.0-only WITH
   Classpath-exception-2.0):
   https://repo1.maven.org/maven2/jakarta/annotation/jakarta.annotation-api/3.0.0/jakarta.annotation-api-3.0.0-sources.jar
+    SHA-256 142dfd2343429df2aac3e1cfacfacc21c8393112c0e0280d3628648d9b612470
   https://github.com/jakartaee/common-annotations-api
 
 Everstate does not modify these components.
@@ -365,3 +379,508 @@ Simply including a copy of this Agreement, including this Exhibit A is not suffi
 If it is not possible or desirable to put the notice in a particular file, then You may include the notice in a location (such as a LICENSE file in a relevant directory) where a recipient would be likely to look for such a notice.
 
 You may add additional accurate notices of copyright ownership.
+
+
+5. NOTICE files of packaged libraries
+-------------------------------------
+
+Every NOTICE file inside a packaged JAR, reproduced unchanged between the
+marker lines. A file that several JARs carry with identical content is
+reproduced once, naming each JAR. Section 4(d) of the Apache License 2.0
+applies to the Apache-2.0 libraries; the jakarta.annotation-api notice
+(EPL-2.0) is included as well.
+
+--- META-INF/NOTICE.txt in commons-logging-1.4.0.jar ---
+Apache Commons Logging
+Copyright 2001-2026 The Apache Software Foundation
+
+This product includes software developed at
+The Apache Software Foundation (https://www.apache.org/).
+--- end ---
+
+--- META-INF/NOTICE in jackson-annotations-2.21.jar ---
+# Jackson JSON processor
+
+Jackson is a high-performance, Free/Open Source JSON processing library.
+It was originally written by Tatu Saloranta (tatu.saloranta@iki.fi), and has
+been in development since 2007.
+It is currently developed by a community of developers.
+
+## Copyright
+
+Copyright 2007-, Tatu Saloranta (tatu.saloranta@iki.fi)
+
+## Licensing
+
+Jackson 2.x core and extension components are licensed under Apache License 2.0
+To find the details that apply to this artifact see the accompanying LICENSE file.
+
+## Credits
+
+A list of contributors may be found from CREDITS(-2.x) file, which is included
+in some artifacts (usually source distributions); but is always available
+from the source code management (SCM) system project uses.
+--- end ---
+
+--- META-INF/NOTICE in jackson-core-3.1.10.jar ---
+# Jackson JSON processor
+
+Jackson is a high-performance, Free/Open Source JSON processing library.
+It was originally written by Tatu Saloranta (tatu.saloranta@iki.fi), and has
+been in development since 2007.
+It is currently developed by a community of developers.
+
+## Copyright
+
+Copyright 2007-, Tatu Saloranta (tatu.saloranta@iki.fi)
+
+## Licensing
+
+Jackson 3.x core and extension components are licensed under Apache License 2.0
+To find the details that apply to this artifact see the accompanying LICENSE file.
+
+## Credits
+
+A list of contributors may be found from CREDITS file, which is included
+in some artifacts (usually source distributions); but is always available
+from the source code management (SCM) system project uses.
+
+## FastDoubleParser
+
+jackson-core bundles a shaded copy of FastDoubleParser <https://github.com/wrandelshofer/FastDoubleParser>.
+That code is available under an MIT license <https://github.com/wrandelshofer/FastDoubleParser/blob/main/LICENSE>
+under the following copyright.
+
+Copyright © 2023 Werner Randelshofer, Switzerland. MIT License.
+
+See FastDoubleParser-LICENSE and also FastDoubleParser-ThirdParty-LICENSE for details of other source code
+included in FastDoubleParser and the licenses and copyrights that apply to that code.
+
+## Schubfach
+
+jackson-core bundles a copy of the Schubfach number writing code <https://github.com/c4f7fcce9cb06515/Schubfach>.
+That code is available under an MIT license <https://github.com/c4f7fcce9cb06515/Schubfach/blob/master/todec/LICENSE>
+under the following copyright.
+
+Copyright 2018-2020 Raffaello Giulietti
+
+See Schubfach-LICENSE.
+--- end ---
+
+--- META-INF/NOTICE in jackson-databind-3.1.10.jar ---
+# Jackson JSON processor
+
+Jackson is a high-performance, Free/Open Source JSON processing library.
+It was originally written by Tatu Saloranta (tatu.saloranta@iki.fi), and has
+been in development since 2007.
+It is currently developed by a community of developers.
+
+## Copyright
+
+Copyright 2007-, Tatu Saloranta (tatu.saloranta@iki.fi)
+
+## Licensing
+
+Jackson 3.x core and extension components are licensed under Apache License 2.0
+To find the details that apply to this artifact see the accompanying LICENSE file.
+
+## Credits
+
+A list of contributors may be found from CREDITS file, which is included
+in some artifacts (usually source distributions); but is always available
+from the source code management (SCM) system project uses.
+--- end ---
+
+--- META-INF/NOTICE in jackson-module-kotlin-3.1.10.jar ---
+# Jackson JSON processor
+
+Jackson is a high-performance, Free/Open Source JSON processing library.
+It was originally written by Tatu Saloranta (tatu.saloranta@iki.fi), and has
+been in development since 2007.
+It is currently developed by a community of developers, as well as supported
+commercially by FasterXML.com.
+
+## Copyright
+
+Copyright 2007-, Tatu Saloranta (tatu.saloranta@iki.fi)
+
+## Licensing
+
+Jackson core and extension components may be licensed under different licenses.
+To find the details that apply to this artifact see the accompanying LICENSE file.
+For more information, including possible other licensing options, contact
+FasterXML.com (http://fasterxml.com).
+
+## Credits
+
+A list of contributors may be found from CREDITS file, which is included
+in some artifacts (usually source distributions); but is always available
+from the source code management (SCM) system project uses.
+--- end ---
+
+--- META-INF/NOTICE.md in jakarta.annotation-api-3.0.0.jar ---
+# Notices for Jakarta Annotations
+
+This content is produced and maintained by the Jakarta Annotations project.
+
+* Project home: https://projects.eclipse.org/projects/ee4j.ca
+
+## Trademarks
+
+Jakarta Annotations™ is a trademark of the Eclipse Foundation.
+
+## Copyright
+
+All content is the property of the respective authors or their employers. For
+more information regarding authorship of content, please consult the listed
+source code repository logs.
+
+## Declared Project Licenses
+
+This program and the accompanying materials are made available under the terms
+of the Eclipse Public License v. 2.0 which is available at
+https://www.eclipse.org/legal/epl-2.0. This Source Code may also be made
+available under the following Secondary Licenses when the conditions for such
+availability set forth in the Eclipse Public License v. 2.0 are satisfied:
+GPL-2.0 with Classpath-exception-2.0 which is available at
+https://openjdk.java.net/legal/gplv2+ce.html.
+
+SPDX-License-Identifier: EPL-2.0 OR GPL-2.0-only with Classpath-exception-2.0
+
+## Source Code
+
+The project maintains the following source code repositories:
+
+* https://github.com/jakartaee/common-annotations-api
+
+## Cryptography
+
+Content may contain encryption software. The country in which you are currently
+may have restrictions on the import, possession, and use, and/or re-export to
+another country, of encryption software. BEFORE using any encryption software,
+please check the country's laws, regulations and policies concerning the import,
+possession, or use, and re-export of encryption software, to see if this is
+permitted.
+--- end ---
+
+--- META-INF/NOTICE in log4j-api-2.26.1.jar ---
+Apache Log4j API
+Copyright 1999-2026 The Apache Software Foundation
+
+
+This product includes software developed at
+The Apache Software Foundation (http://www.apache.org/).
+--- end ---
+
+--- META-INF/NOTICE in log4j-to-slf4j-2.26.1.jar ---
+Log4j API to SLF4J Adapter
+Copyright 1999-2026 The Apache Software Foundation
+
+
+This product includes software developed at
+The Apache Software Foundation (http://www.apache.org/).
+--- end ---
+
+--- META-INF/NOTICE in micrometer-commons-1.18.1.jar, micrometer-observation-1.18.1.jar ---
+Micrometer
+
+Copyright (c) 2017-Present VMware, Inc. All Rights Reserved.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+   https://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+
+-------------------------------------------------------------------------------
+
+This product contains a modified portion of 'io.netty.util.internal.logging',
+in the Netty/Common library distributed by The Netty Project:
+
+  * Copyright 2013 The Netty Project
+  * License: Apache License v2.0
+  * Homepage: https://netty.io
+
+This product contains a modified portion of 'StringUtils.isBlank()',
+in the Commons Lang library distributed by The Apache Software Foundation:
+
+  * Copyright 2001-2019 The Apache Software Foundation
+  * License: Apache License v2.0
+  * Homepage: https://commons.apache.org/proper/commons-lang/
+
+This product contains a modified portion of 'JsonUtf8Writer',
+in the Moshi library distributed by Square, Inc:
+
+  * Copyright 2010 Google Inc.
+  * License: Apache License v2.0
+  * Homepage: https://github.com/square/moshi
+
+This product contains a modified portion of the 'org.springframework.lang'
+package in the Spring Framework library, distributed by VMware, Inc:
+
+  * Copyright 2002-2019 the original author or authors.
+  * License: Apache License v2.0
+  * Homepage: https://spring.io/projects/spring-framework
+--- end ---
+
+--- META-INF/NOTICE in spring-aop-7.1.1.jar, spring-beans-7.1.1.jar, spring-context-7.1.1.jar, spring-core-7.1.1.jar, spring-expression-7.1.1.jar, spring-jdbc-7.1.1.jar, spring-tx-7.1.1.jar, spring-web-7.1.1.jar, spring-webmvc-7.1.1.jar ---
+Spring Framework
+Copyright 2002-present the original author or authors.
+
+This product includes software developed by the Spring project
+(https://spring.io/).
+
+This product is licensed to you under the Apache License, Version 2.0,
+the text of which is available in the LICENSE file.
+
+This product includes the following third-party components, which are
+repackaged under the "org.springframework" namespace and remain subject
+to their own copyright notices and license terms:
+
+ASM (https://asm.ow2.io/)
+  Copyright (c) 2000-2011 INRIA, France Telecom
+  Copyright (c) 1999-2009, OW2 Consortium (https://www.ow2.org/)
+  Licensed under the BSD 3-Clause License:
+  https://asm.ow2.io/license.html
+  Repackaged as org.springframework.asm
+
+CGLIB (https://github.com/cglib/cglib)
+  Copyright 2003-2004 The Apache Software Foundation and the CGLIB
+  contributors
+  Licensed under the Apache License, Version 2.0:
+  https://www.apache.org/licenses/LICENSE-2.0
+  Repackaged, with Spring-specific patches, as org.springframework.cglib
+
+JavaPoet (https://github.com/palantir/javapoet)
+  Copyright (C) 2015 Square, Inc. and the JavaPoet contributors
+  Licensed under the Apache License, Version 2.0:
+  https://www.apache.org/licenses/LICENSE-2.0
+  Repackaged as org.springframework.javapoet
+
+Objenesis (https://objenesis.org/)
+  Copyright 2006-present Joe Walnes, Henri Tremblay, Leonardo Mesquita
+  Licensed under the Apache License, Version 2.0:
+  https://www.apache.org/licenses/LICENSE-2.0
+  Repackaged as org.springframework.objenesis
+--- end ---
+
+--- META-INF/NOTICE in spring-boot-4.2.1.jar, spring-boot-autoconfigure-4.2.1.jar, spring-boot-flyway-4.2.1.jar, spring-boot-http-converter-4.2.1.jar, spring-boot-jackson-4.2.1.jar, spring-boot-jarmode-tools-4.2.1.jar, spring-boot-jdbc-4.2.1.jar, spring-boot-persistence-4.2.1.jar, spring-boot-servlet-4.2.1.jar, spring-boot-sql-4.2.1.jar, spring-boot-tomcat-4.2.1.jar, spring-boot-transaction-4.2.1.jar, spring-boot-web-server-4.2.1.jar, spring-boot-webmvc-4.2.1.jar ---
+Copyright 2012-present the original author or authors.
+
+This product includes software developed by the Spring project
+(https://spring.io/).
+
+This product includes the following third-party components, which are
+repackaged under the "org.springframework.boot" namespace and remain
+subject to their own copyright notices and license terms:
+
+Android JSON (Apache v2.0):
+    - com.vaadin.external.google:android-json
+
+        Copyright (C) 2010 The Android Open Source Project
+        Licensed under the Apache License, Version 2.0 (the "License");
+        you may not use this file except in compliance with the License.
+        You may obtain a copy of the License at
+
+        https://www.apache.org/licenses/LICENSE-2.0
+
+        Unless required by applicable law or agreed to in writing, software
+        distributed under the License is distributed on an "AS IS" BASIS,
+        WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+        See the License for the specific language governing permissions and
+        limitations under the License
+
+The following copyright statements and licenses apply to various open
+source software packages (or portions thereof) that are distributed with
+the Spring Boot CLI:
+
+Apache Commons (Apache v2.0):
+    - org.apache.httpcomponents:httpclient
+    - org.apache.httpcomponents:httpcore
+    - commons-logging:commons-logging
+
+        Licensed under the Apache License, Version 2.0 (the "License");
+        you may not use this file except in compliance with the License.
+        You may obtain a copy of the License at
+
+        https://www.apache.org/licenses/LICENSE-2.0
+
+        Unless required by applicable law or agreed to in writing, software
+        distributed under the License is distributed on an "AS IS" BASIS,
+        WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+        See the License for the specific language governing permissions and
+        limitations under the License
+
+CGLIB (Apache v2.0):
+    - cglib:cglib
+
+        Per the LICENSE file in the CGLIB JAR distribution downloaded from
+        https://sourceforge.net/projects/cglib/files/cglib3/3.0/cglib-3.0.jar/download,
+        CGLIB 3.0 is licensed under the Apache License, version 2.0, the text of which
+        is included above.
+
+JLine (BSD 3):
+    - jline:jline
+
+        Copyright (c) 2002-2006, Marc Prud'hommeaux <mwp1@cornell.edu>
+        All rights reserved.
+
+        https://opensource.org/licenses/BSD-3-Clause
+
+        Redistribution and use in source and binary forms, with or
+        without modification, are permitted provided that the following
+        conditions are met:
+
+        Redistributions of source code must retain the above copyright
+        notice, this list of conditions and the following disclaimer.
+
+        Redistributions in binary form must reproduce the above copyright
+        notice, this list of conditions and the following disclaimer
+        in the documentation and/or other materials provided with
+        the distribution.
+
+        Neither the name of JLine nor the names of its contributors
+        may be used to endorse or promote products derived from this
+        software without specific prior written permission.
+
+        THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+        "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING,
+        BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY
+        AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO
+        EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE
+        FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY,
+        OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+        PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+        DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED
+        AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+        LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
+        IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED
+        OF THE POSSIBILITY OF SUCH DAMAGE.
+
+JOpt Simple (MIT):
+    - net.sf.jopt-simple:jopt-simple
+
+        The MIT License (MIT)
+
+        Copyright (c) <year> <copyright holders>
+
+        Permission is hereby granted, free of charge, to any person obtaining a copy
+        of this software and associated documentation files (the "Software"), to deal
+        in the Software without restriction, including without limitation the rights
+        to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+        copies of the Software, and to permit persons to whom the Software is
+        furnished to do so, subject to the following conditions:
+
+        The above copyright notice and this permission notice shall be included in
+        all copies or substantial portions of the Software.
+
+        THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+        IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+        FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+        AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+        LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+        OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+        THE SOFTWARE.
+
+ASM (BSD 3):
+    - org.ow2.asm:asm
+
+        Copyright (c) 2000-2011 INRIA, France Telecom
+        All rights reserved.
+
+        Redistribution and use in source and binary forms, with or without
+        modification, are permitted provided that the following conditions
+        are met:
+
+        1. Redistributions of source code must retain the above copyright
+        notice, this list of conditions and the following disclaimer.
+
+        2. Redistributions in binary form must reproduce the above copyright
+        notice, this list of conditions and the following disclaimer in the
+        documentation and/or other materials provided with the distribution.
+
+        3. Neither the name of the copyright holders nor the names of its
+        contributors may be used to endorse or promote products derived from
+        this software without specific prior written permission.
+
+        THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+        AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+        IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+        ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE
+        LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+        CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+        SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+        INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+        CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+        ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
+        THE POSSIBILITY OF SUCH DAMAGE.
+
+SOURCE CODE AVAILABILITY
+
+To the extent any open source sub-components are licensed under the EPL and/or
+other similar licenses that require the source code and/or modifications to
+source code to be made available (as would be noted above), you may obtain a
+copy of the source code corresponding to the binaries for such open source
+components and modifications thereto, if any, (the "Source Files"), by
+downloading the Source Files from https://github.com/spring-projects/spring-boot,
+or by sending a request, with your name and address to:
+
+    Broadcom
+    3421 Hillview Ave
+    Palo Alto
+    CA 94304
+    United States of America
+
+or email ask@spring.io. All such requests should clearly specify:
+
+    OPEN SOURCE FILES REQUEST
+    Attention General Counsel
+--- end ---
+
+--- META-INF/NOTICE in tomcat-embed-core-11.0.30.jar ---
+Apache Tomcat
+Copyright 1999-2026 The Apache Software Foundation
+
+This product includes software developed at
+The Apache Software Foundation (http://www.apache.org/).
+
+The original XML Schemas for Java EE Deployment Descriptors:
+ - javaee_5.xsd
+ - javaee_web_services_1_2.xsd
+ - javaee_web_services_client_1_2.xsd
+ - javaee_6.xsd
+ - javaee_web_services_1_3.xsd
+ - javaee_web_services_client_1_3.xsd
+ - jsp_2_2.xsd
+ - web-app_3_0.xsd
+ - web-common_3_0.xsd
+ - web-fragment_3_0.xsd
+ - javaee_7.xsd
+ - javaee_web_services_1_4.xsd
+ - javaee_web_services_client_1_4.xsd
+ - jsp_2_3.xsd
+ - web-app_3_1.xsd
+ - web-common_3_1.xsd
+ - web-fragment_3_1.xsd
+ - javaee_8.xsd
+ - web-app_4_0.xsd
+ - web-common_4_0.xsd
+ - web-fragment_4_0.xsd
+
+may be obtained from:
+http://www.oracle.com/webfolder/technetwork/jsc/xml/ns/javaee/index.html
+--- end ---
+
+--- META-INF/NOTICE in tomcat-embed-el-11.0.30.jar, tomcat-embed-websocket-11.0.30.jar ---
+Apache Tomcat
+Copyright 1999-2026 The Apache Software Foundation
+
+This product includes software developed at
+The Apache Software Foundation (http://www.apache.org/).
+--- end ---
